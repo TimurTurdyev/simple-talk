@@ -524,4 +524,4 @@ public struct UsageInfo: Codable, Sendable {
     public var people: Int
 }
 
-public let version = "0.8.0"
+public let version = "1.0.0"
