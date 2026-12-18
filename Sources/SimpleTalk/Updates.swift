@@ -100,6 +100,11 @@ enum Updates {
             tell("Сейчас идёт запись или расшифровка. Обновите, когда она закончится: Simple Talk -> Проверить обновления.")
             return
         }
+        // Пока качаются модели, выход ждет загрузку и новая версия не открылась бы.
+        if model?.installing == true || model?.helper.downloading != nil {
+            tell("Сейчас скачиваются модели. Обновите, когда загрузка закончится: Simple Talk -> Проверить обновления.")
+            return
+        }
         installing = true
         Task {
             defer { installing = false }
