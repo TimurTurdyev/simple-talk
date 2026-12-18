@@ -96,13 +96,8 @@ enum Updates {
             tell("Не удалось обновиться: в описании версии \(l.version) нет ссылки, суммы или подписи архива.")
             return
         }
-        if model?.call.recording == true || model?.engine.queue.progress != nil {
-            tell("Сейчас идёт запись или расшифровка. Обновите, когда она закончится: Simple Talk -> Проверить обновления.")
-            return
-        }
-        // Пока качаются модели, выход ждет загрузку и новая версия не открылась бы.
-        if model?.installing == true || model?.helper.downloading != nil {
-            tell("Сейчас скачиваются модели. Обновите, когда загрузка закончится: Simple Talk -> Проверить обновления.")
+        if let busy = busy(model) {
+            tell("Сейчас идёт \(busy). Обновите, когда она закончится: Simple Talk -> Проверить обновления.")
             return
         }
         installing = true
@@ -114,6 +109,11 @@ enum Updates {
                 guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 let app = Bundle.main.bundleURL
                 try await Updater.install(zip: file, sha256: sha, signature: signature, version: l.version, over: app)
+                // Пока качался архив, могли начать запись или загрузку: выход их прервал бы или завис.
+                if let busy = busy(model) {
+                    tell("Версия \(l.version) поставлена. Перезапустите Simple Talk, когда закончится \(busy).")
+                    return
+                }
                 // Открыть новую версию, когда эта закроется: две сразу поделили бы порт телефона и сокет.
                 // open запускает через LaunchServices без нашего окружения, папку данных передаем явно.
                 let pid = ProcessInfo.processInfo.processIdentifier
@@ -126,6 +126,15 @@ enum Updates {
                 tell("Не удалось обновиться: \(error.localizedDescription). Новая версия есть на странице simple-talk.ru.")
             }
         }
+    }
+
+    /// Что прервал бы перезапуск. Пока качаются модели, выход ждет загрузку и новая версия не открылась бы.
+    @MainActor
+    private static func busy(_ model: AppModel?) -> String? {
+        if model?.call.recording == true { return "запись" }
+        if model?.engine.queue.progress != nil { return "расшифровка" }
+        if model?.installing == true || model?.helper.downloading != nil { return "загрузка моделей" }
+        return nil
     }
 
     /// Ответ на "Обновить" отдельным окном: главное окно может быть закрыто.
