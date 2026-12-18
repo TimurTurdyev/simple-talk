@@ -8,10 +8,14 @@ cd "$(dirname "$0")/.."
 
 KEY=${UPDATE_KEY:-$HOME/.config/simple-talk/update-signing}
 [ -f "$KEY" ] || { echo "нет ключа подписи обновлений $KEY: без подписи выпуск никто не поставит" >&2; exit 1; }
-[ "$(stat -f %Lp "$KEY")" = 600 ] || { echo "у ключа $KEY права не 600: chmod 600 \"$KEY\"" >&2; exit 1; }
+case "$(stat -L -f %Lp "$KEY")" in
+    600|400) ;;
+    *) echo "у ключа $KEY права шире 600: chmod 600 \"$KEY\"" >&2; exit 1 ;;
+esac
 [ -z "${UPDATE_MANIFEST:-}" ] || { echo "UPDATE_MANIFEST только для пробной сборки, выпуск без него" >&2; exit 1; }
 swift build -c release --product update-sign
 SIGNER="$(swift build -c release --show-bin-path)/update-sign"
+"$SIGNER" check "$KEY"
 
 export APP=${APP:-build/SimpleTalk.app}
 scripts/build-app.sh

@@ -10,6 +10,7 @@ import TalkCore
 let usage = """
     update-sign keygen <файл>         новая пара: закрытый ключ в файл (права 600), открытый - в вывод
     update-sign public <ключ>         открытый ключ для закрытого
+    update-sign check <ключ>          открытая половина ключа есть среди ключей приложения
     update-sign sign <ключ> <zip>     подпись архива в вывод
     update-sign verify <zip> <подпись>  проверка открытыми ключами из приложения
     """
@@ -36,6 +37,9 @@ case ("keygen", 2):
     print(key.publicKey.rawRepresentation.base64EncodedString())
 case ("public", 2):
     print(readKey(args[1]).publicKey.rawRepresentation.base64EncodedString())
+case ("check", 2):
+    let pub = readKey(args[1]).publicKey.rawRepresentation.base64EncodedString()
+    guard UpdateSignature.releaseKeys.contains(pub) else { fail("ключа \(args[1]) нет среди ключей выпуска в приложении") }
 case ("sign", 3):
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: args[2]), options: .alwaysMapped) else { fail("не читается \(args[2])") }
     print(try UpdateSignature.sign(data, with: readKey(args[1])))

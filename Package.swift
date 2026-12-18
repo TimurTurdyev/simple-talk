@@ -6,6 +6,7 @@ var products: [Product] = [.executable(name: "talk-win", targets: ["talk-win"])]
 var core: [Target.Dependency] = []
 var engine: [Target.Dependency] = ["TalkCore", "TalkModels"]
 var api: [Target.Dependency] = ["TalkCore", "TalkEngine"]
+var signing: [Target.Dependency] = ["TalkCore"]
 var targets: [Target] = []
 
 #if os(macOS)
@@ -27,6 +28,7 @@ targets += [
 // Нет CryptoKit и системного SQLite с FTS5: swift-crypto (то же API) и своя сборка SQLite (scripts/sqlite.ps1).
 dependencies.append(.package(url: "https://github.com/apple/swift-crypto", from: "3.0.0"))
 core.append(.product(name: "Crypto", package: "swift-crypto"))
+signing.append(.product(name: "Crypto", package: "swift-crypto"))
 engine += [.product(name: "Crypto", package: "swift-crypto"), "CSQLite"]
 targets.append(.target(name: "CSQLite", cSettings: [.define("SQLITE_ENABLE_FTS5"), .define("SQLITE_DQS", to: "0"),
                                                        .define("SQLITE_OMIT_LOAD_EXTENSION")]))
@@ -65,8 +67,8 @@ targets += [
                       linkerSettings: [.unsafeFlags(["-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup"],
                                                     .when(platforms: [.windows], configuration: .release))]),
     // Подпись архивов обновления при выпуске (scripts/release.sh).
-    .executableTarget(name: "update-sign", dependencies: ["TalkCore"]),
-    .testTarget(name: "TalkCoreTests", dependencies: ["TalkCore"]),
+    .executableTarget(name: "update-sign", dependencies: signing),
+    .testTarget(name: "TalkCoreTests", dependencies: signing),
     .testTarget(name: "TalkEngineTests", dependencies: ["TalkEngine"]),
     .testTarget(name: "TalkAPITests", dependencies: ["TalkAPI"]),
 ]
