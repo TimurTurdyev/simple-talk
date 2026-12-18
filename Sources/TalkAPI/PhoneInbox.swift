@@ -419,21 +419,13 @@ public actor PhoneInbox {
             return try asked(parts[1])
                 ?? HTTPResponse(status: 202, headers: ["Content-Type": "application/json"], body: try JSONEncoder().encode(["id": parts[1]]))
         }
+        // Дела из разговоров убраны. Телефон 0.4.0 на 404 пропускает обмен ими, а 204 снимает отметку с его очереди;
+        // пустой список он принял бы за "все дела удалены", 401 - за отзыв сопряжения.
         if parts == ["promises"], method == "GET" {
-            return try promises(since: Int(query["since"] ?? "") ?? 0)
+            throw HTTPError(404, "дел из разговоров на Маке больше нет")
         }
         if parts.count == 3, parts[0] == "promises", method == "POST" {
-            // Отметка "сделано", решение, срок или текст с телефона; более старое, чем на Маке, не перебивает.
-            let body = try await Self.readBody(c, initial, length, limit: 16384)
-            guard let req = try? JSONDecoder().decode(PromiseEdit.self, from: body),
-                  req.done != nil || req.state != nil || req.due != nil || req.what != nil || req.body != nil
-            else { throw HTTPError(400, "отметку не разобрать") }
-            if let s = req.state, !["suggested", "accepted", "rejected"].contains(s) { throw HTTPError(400, "state: suggested, accepted или rejected") }
-            if let d = req.due, !d.isEmpty, Promise.dayFormat.date(from: d) == nil { throw HTTPError(400, "due_date: YYYY-MM-DD или null") }
-            if let w = req.what, w.isEmpty { throw HTTPError(400, "what пустой") }
-            guard engine.store.card(parts[1]) != nil else { throw HTTPError(404, "нет такой записи") }
-            try engine.setPromise(parts[1], promise: parts[2], done: req.done, state: req.state, due: req.due, what: req.what,
-                                  body: req.body, at: Date(timeIntervalSince1970: Double(req.updated_ms) / 1000))
+            _ = try await Self.readBody(c, initial, length, limit: 16384)
             return HTTPResponse(status: 204)
         }
         if parts == ["dictionary"] {
@@ -462,8 +454,12 @@ public actor PhoneInbox {
             switch (method, parts[2]) {
             case ("GET", "phone"):
                 return try phoneRecord(rec, work: await assistant?.work(rec.id))
-            case ("POST", "review"), ("POST", "summary"):
-                // То же, что кнопки "Проверить внимательнее" и "Написать" в записи на Маке; итог - обычной синхронизацией.
+            case ("POST", "review"):
+                // Проверки дел больше нет; телефон 0.4.0 на 404 показал бы ошибку.
+                _ = try await Self.readBody(c, initial, length, limit: 16384)
+                return HTTPResponse(status: 204)
+            case ("POST", "summary"):
+                // То же, что кнопка "Написать" в записи на Маке; итог - обычной синхронизацией.
                 guard let assistant, await assistant.request(parts[2], for: rec.id) else { throw HTTPError(409, "модели текста на Маке нет") }
                 return HTTPResponse(status: 202, headers: ["Content-Type": "application/json"], body: try JSONEncoder().encode(["queued": true]))
             case ("GET", "audio"):
@@ -584,33 +580,6 @@ public actor PhoneInbox {
                         cited: a.cited.contains(i + 1))
         }
         return try JSONEncoder().encode(Answer(answer: a.text, sources: items))
-    }
-
-    /// Обещания всех записей, изменённых после since: список записи целиком заменяет прежний на телефоне.
-    private func promises(since: Int) throws -> HTTPResponse {
-        struct Item: Encodable {
-            var record: String
-            /// Имя файла в папке приёма - для звонков с телефона; у встреч и созвонов Мака nil.
-            var file: String?
-            var kind: String
-            var title: String
-            var date_ms: Int
-            var promises: [PhoneCard.Promise]
-        }
-        struct Answer: Encodable { var now: Int; var records: [Item] }
-        let now = Int(Date().timeIntervalSince1970 * 1000)
-        let from = Date(timeIntervalSince1970: Double(since) / 1000)
-        var out: [Item] = []
-        for card in engine.store.cards() where since == 0 ? !(card.promises ?? []).isEmpty : (engine.store.changed(card.id) ?? .distantPast) > from {
-            guard let r = try? engine.store.get(card.id) else { continue }
-            let pc = PhoneCard(r, contact: r.meta.flatMap { engine.contacts.name($0.number) }, selfName: engine.me.value)
-            let file = r.files.first.map(URL.init(fileURLWithPath:)).flatMap { f in
-                f.deletingLastPathComponent().standardizedFileURL == inbox.standardizedFileURL ? f.lastPathComponent : nil
-            }
-            out.append(Item(record: r.id, file: file, kind: r.meta?.isCall == true ? "call" : "meeting", title: r.title,
-                            date_ms: Int(r.recorded.timeIntervalSince1970 * 1000), promises: pc.promises))
-        }
-        return HTTPResponse(headers: ["Content-Type": "application/json"], body: try JSONEncoder().encode(Answer(now: now, records: out)))
     }
 
     // MARK: записи для телефона
@@ -737,7 +706,7 @@ public actor PhoneInbox {
         return HTTPResponse(headers: ["Content-Type": "application/json"], body: try JSONEncoder().encode(answer))
     }
 
-    /// Запись целиком, как её показывает телефон: текст с именами и правками, выжимка, обещания, пометки, звук по запросу.
+    /// Запись целиком, как её показывает телефон: текст с именами и правками, выжимка, пометки, звук по запросу.
     private func phoneRecord(_ rec: Record, work: [String: String]?) throws -> HTTPResponse {
         struct Seg: Encodable { var start: Double; var end: Double; var speaker: String; var text: String }
         struct Audio: Encodable { var size: Int; var type: String }
@@ -752,13 +721,12 @@ public actor PhoneInbox {
             var people: [PhonePerson]
             var summary: String
             var segments: [Seg]
-            var promises: [PhoneCard.Promise]
             var notes: [PhoneCard.Note]
             /// По части звонка: звук тянется по /audio?part=N, N с единицы.
             var audio: [Audio]
             var topic: String?
             var topic_suggested: String?
-            /// Идущие по просьбе шаги: {"review": "running", "summary": "running"}; нет поля - ничего не идёт.
+            /// Идущие по просьбе шаги: {"summary": "running"}; нет поля - ничего не идёт.
             var work: [String: String]?
         }
         guard let card = engine.store.card(rec.id) else { throw HTTPError(404, "нет такой записи") }
@@ -770,7 +738,7 @@ public actor PhoneInbox {
                         recorded_ms: Int(rec.recorded.timeIntervalSince1970 * 1000), duration: view.duration,
                         people: phonePeople(card), summary: pc.summary,
                         segments: view.segments.map { Seg(start: $0.start, end: $0.end, speaker: $0.speaker, text: $0.text) },
-                        promises: pc.promises, notes: pc.notes,
+                        notes: pc.notes,
                         audio: parts, topic: card.topic, topic_suggested: engine.suggestedTopic(card)?.id, work: work)
         return HTTPResponse(headers: ["Content-Type": "application/json"], body: try JSONEncoder().encode(full))
     }
@@ -987,25 +955,3 @@ public actor PhoneInbox {
     }
 }
 
-/// Правка обещания с телефона. Поля нет - не трогается; "due_date": null - срок сняли, это "".
-struct PromiseEdit: Decodable {
-    var done: Bool?
-    var state: String?
-    var due: String?
-    var what: String?
-    /// Свой текст под делом; "" - стёрли.
-    var body: String?
-    var updated_ms: Int
-
-    enum CodingKeys: String, CodingKey { case done, state, due_date, what, body, updated_ms }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        done = try c.decodeIfPresent(Bool.self, forKey: .done)
-        state = try c.decodeIfPresent(String.self, forKey: .state)
-        if c.contains(.due_date) { due = try c.decodeNil(forKey: .due_date) ? "" : try c.decode(String.self, forKey: .due_date) }
-        what = try c.decodeIfPresent(String.self, forKey: .what)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        body = try c.decodeIfPresent(String.self, forKey: .body)
-        updated_ms = try c.decode(Int.self, forKey: .updated_ms)
-    }
-}

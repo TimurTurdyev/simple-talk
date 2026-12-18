@@ -121,20 +121,6 @@ final class HelperModel {
 
     // MARK: записи
 
-    /// Записи на внимательной проверке задач: сколько предложений проверено из скольких.
-    private(set) var rechecking: [String: (done: Int, total: Int)] = [:]
-
-    func recheck(_ id: String) {
-        guard rechecking[id] == nil, ready() else { return }
-        rechecking[id] = (0, 0)
-        Task {
-            defer { rechecking[id] = nil }
-            await app.act {
-                try await assistant.recheck(id) { n, total in Task { @MainActor in if self.rechecking[id] != nil { self.rechecking[id] = (n, total) } } }
-            }
-        }
-    }
-
     func summarize(_ id: String) {
         guard ready() else { return }
         summarizing.insert(id)
@@ -157,10 +143,6 @@ final class HelperModel {
                 app.fail(error, "поиск по теме")
             }
         }
-    }
-
-    func clearFound(_ id: String) {
-        found[id] = nil
     }
 
     func enhance(_ id: String) {

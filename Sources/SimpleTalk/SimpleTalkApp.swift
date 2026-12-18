@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject, UNUs
                 NSApp.activate()
             case "open":
                 if let section = q("section") {
-                    model.selection = ["people": Nav.people, "week": Nav.week, "ask": Nav.ask, "promises": Nav.promises, "tasks": Nav.promises,
+                    model.selection = ["people": Nav.people, "week": Nav.week, "ask": Nav.ask, "promises": Nav.tasks, "tasks": Nav.tasks,
                                        "calendar": Nav.calendar, "overview": Nav.overview, "live": Nav.live, "topics": Nav.topics,
                                        "trash": Nav.trash][section]
                 } else if let person = q("person") {

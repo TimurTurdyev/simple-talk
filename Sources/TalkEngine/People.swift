@@ -10,9 +10,6 @@ public struct Person: Codable, Sendable, Identifiable, Equatable {
     public var last: Date
     /// Сколько всего длились разговоры с ним.
     public var seconds: Double
-    /// Что он обещал и что обещали ему (обещания "я" из разговоров с ним).
-    public var theirs: [Ref]
-    public var mine: [Ref]
     /// Когда разговаривали, по возрастанию.
     public var dates: [Date] = []
     /// Сколько говорил я и сколько он, секунд, по всем разговорам с раздельными голосами.
@@ -20,12 +17,6 @@ public struct Person: Codable, Sendable, Identifiable, Equatable {
     public var theirTalk: Double = 0
 
     public var id: String { name }
-
-    /// Обещание с записью, откуда оно.
-    public struct Ref: Codable, Sendable, Equatable {
-        public var record: String
-        public var promise: Promise
-    }
 }
 
 /// Записная книжка: номер -> имя. Заполняется сама, когда в звонке с номера назван голос собеседника.
@@ -110,7 +101,7 @@ public enum People {
         for r in records where r.status == .done {
             let people = participants(r, contacts: contacts, selfName: selfName)
             for name in people {
-                var p = byName[name] ?? Person(name: name, numbers: [], records: [], last: .distantPast, seconds: 0, theirs: [], mine: [])
+                var p = byName[name] ?? Person(name: name, numbers: [], records: [], last: .distantPast, seconds: 0)
                 p.records.append(r.id)
                 p.last = max(p.last, r.recorded)
                 p.seconds += r.duration ?? 0
@@ -126,15 +117,6 @@ public enum People {
                 if let n = r.meta?.number, (contacts[n] ?? n) == name || people.count == 1, !p.numbers.contains(n) {
                     p.numbers.append(n)
                 }
-                for promise in r.promises ?? [] where promise.state != "rejected" {
-                    // Обещание могли выписать до того, как голос назвали: метку - в имя.
-                    let who = Voices.speaker(promise.who, r.names)
-                    if isSelf(who, selfName: selfName) {
-                        p.mine.append(Person.Ref(record: r.id, promise: promise))
-                    } else if matches(who, name) || (people.count == 1 && !who.isEmpty) {
-                        p.theirs.append(Person.Ref(record: r.id, promise: promise))
-                    }
-                }
                 byName[name] = p
             }
         }
@@ -145,15 +127,6 @@ public enum People {
             p.dates.sort()
             return p
         }.sorted { $0.last != $1.last ? $0.last > $1.last : $0.name < $1.name }
-    }
-
-    /// "Глеб" в обещании совпадает с "Глеб Соколов" и наоборот, без учёта регистра и падежного хвоста.
-    static func matches(_ who: String, _ name: String) -> Bool {
-        let a = who.lowercased(), b = name.lowercased()
-        guard !a.isEmpty, !b.isEmpty else { return false }
-        if a.contains(b) || b.contains(a) { return true }
-        let first = { (s: String) in String(s.split(separator: " ").first ?? "").prefix(4) }
-        return first(a).count >= 3 && first(a) == first(b)
     }
 }
 
@@ -191,18 +164,8 @@ public struct Rhythm: Equatable, Sendable {
     }
 }
 
-extension People {
-    /// Открытые дела из любых разговоров, которые касаются человека: "передам Паше", "уточню у Гены".
-    public static func about(_ name: String, in cards: [RecordCard]) -> [Person.Ref] {
-        cards.flatMap { c in
-            (c.promises ?? []).filter { p in !p.done && p.state != "rejected" && p.about.map { Glossary.sameName($0, name) } == true }
-                .map { Person.Ref(record: c.id, promise: $0) }
-        }
-    }
-}
-
 extension Engine {
-    /// Человек под другим именем везде: голоса, участники и дела записей, контакты, книга голосов, темы, задачи
+    /// Человек под другим именем везде: голоса и участники записей, контакты, книга голосов, темы, задачи
     /// и переписки. Имя, которое уже есть, соединяет двоих в одного.
     public func renamePerson(_ old: String, to new: String, at: Date = Date()) throws {
         let new = new.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -210,7 +173,7 @@ extension Engine {
         let same = { (s: String) in !s.isEmpty && Glossary.key(s) == Glossary.key(old) }
         for card in store.cards() + store.trash() {
             let hit = card.names.values.contains(where: same) || (card.people ?? []).contains(where: same)
-                || (card.promises ?? []).contains { same($0.who) || $0.about.map(same) == true } || card.chat.map { same($0.who) } == true
+                || card.chat.map { same($0.who) } == true
             guard hit else { continue }
             try update(card.id) { r in
                 for (label, n) in r.names where same(n) { r.names[label] = new }
@@ -223,10 +186,6 @@ extension Engine {
                     r.people[i].updated = at
                 } else if card.people?.contains(where: same) == true {
                     r.people.append(Participant(name: new, updated: at))
-                }
-                for i in (r.promises ?? []).indices {
-                    if same(r.promises![i].who) { r.promises![i].who = new }
-                    if r.promises![i].about.map(same) == true { r.promises![i].about = new }
                 }
                 if let c = r.chat, same(c.who) { r.chat?.who = new }
             }

@@ -69,7 +69,7 @@ struct QuickOpen: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         var out: [Item] = []
         let sections: [(String, String, String)] = [("Обзор", "square.grid.2x2", Nav.overview), ("Спросить", "text.bubble", Nav.ask),
-                                                    ("Задачи", "checklist", Nav.promises), ("Люди", "person.2", Nav.people),
+                                                    ("Задачи", "checklist", Nav.tasks), ("Люди", "person.2", Nav.people),
                                                     ("Календарь", "calendar", Nav.calendar), ("Итоги недели", "text.badge.checkmark", Nav.week)]
         for (t, icon, tag) in sections where q.isEmpty || t.localizedCaseInsensitiveContains(q) {
             out.append(Item(id: tag, icon: icon, title: t, detail: "раздел") { model.selection = tag })

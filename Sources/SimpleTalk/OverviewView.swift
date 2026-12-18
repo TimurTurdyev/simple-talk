@@ -34,7 +34,6 @@ struct OverviewView: View {
 
     private var main: some View {
         VStack(alignment: .leading, spacing: 32) {
-            DecisionBlock()
             GuessBlock()
             TwinBlock()
             AttentionBlock()
@@ -63,40 +62,6 @@ struct OverviewView: View {
         f.dateFormat = "EEEE, d MMMM"
         let s = f.string(from: now)
         return s.prefix(1).uppercased() + s.dropFirst()
-    }
-}
-
-/// Предложения помощника, которые ждут решения: одной строкой с переходом к разбору.
-struct DecisionBlock: View {
-    @Environment(AppModel.self) private var model
-    /// Что делает "Разобрать": по умолчанию - переход на страницу обещаний.
-    var open: (() -> Void)?
-
-    var body: some View {
-        let n = model.suggestedCount
-        if n > 0 {
-            Button {
-                if let open { return open() }
-                model.reviewPromises = true
-                model.selection = Nav.promises
-            } label: {
-                HStack(alignment: .center, spacing: 14) {
-                    Image(systemName: "sparkle").font(.title2).foregroundStyle(Theme.voices[3])
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(n) \(plural(n, "дело ждёт", "дела ждут", "дел ждут")) вашего решения").font(.system(size: 15, weight: .semibold))
-                        Text("Помощник нашёл их в разговорах: оставить в списке или убрать.").font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 12)
-                    Text("Разобрать").font(.callout.weight(.medium)).foregroundStyle(Theme.ink)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.ink)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .background(Theme.voices[3].opacity(0.09), in: .rect(cornerRadius: 12))
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-        }
     }
 }
 
@@ -380,7 +345,7 @@ struct TopPeople: View {
     }
 }
 
-/// Что ждёт внимания: просроченные и ближайшие сроки обещаний и своих задач.
+/// Что ждет внимания: просроченные и ближайшие сроки своих задач.
 struct AttentionBlock: View {
     @Environment(AppModel.self) private var model
 
@@ -388,24 +353,21 @@ struct AttentionBlock: View {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let soon = cal.date(byAdding: .day, value: 3, to: today)!
-        let promises = model.records.flatMap { r in (r.promises ?? []).filter(\.open).compactMap { p in
-            p.dueDate(said: r.recorded).flatMap { $0 < soon ? (r, p, $0) : nil }
-        } }.sorted { $0.2 < $1.2 }
         let todos = model.todos.filter { !$0.done }.compactMap { t in t.dueDate.flatMap { $0 < soon ? (t, $0) : nil } }
-        let late = promises.filter { $0.2 < today }.count + todos.filter { $0.1 < today }.count
-        if !promises.isEmpty || !todos.isEmpty {
+            .sorted { $0.1 < $1.1 }
+        let late = todos.filter { $0.1 < today }.count
+        if !todos.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    SectionTitle("Ближайшие сроки", count: promises.count + todos.count)
+                    SectionTitle("Ближайшие сроки", count: todos.count)
                     if late > 0 {
                         Text("\(late) просрочено").font(.callout).foregroundStyle(Theme.voices[3])
                     }
                     Spacer()
-                    Button("Все задачи") { model.selection = Nav.promises }.buttonStyle(.link)
+                    Button("Все задачи") { model.selection = Nav.tasks }.buttonStyle(.link)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(promises.prefix(5), id: \.1.id) { PromiseRow(record: $0.0, promise: $0.1, compact: true) }
-                    ForEach(todos.prefix(max(0, 5 - promises.count)), id: \.0.id) { TodoRow(todo: $0.0, compact: true) }
+                    ForEach(todos.prefix(5), id: \.0.id) { TodoRow(todo: $0.0, compact: true) }
                 }
             }
         }

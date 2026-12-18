@@ -100,19 +100,10 @@ private struct NodeView: View {
     let highlighted: Bool
 
     var body: some View {
-        let open = (node.person.mine + node.person.theirs).filter(\.promise.open).count
         let d = node.radius * 2
         // Точка стоит ровно в своей позиции, подпись сбоку поверх: на размер и центр она не влияет.
-        ZStack(alignment: .topTrailing) {
-            Circle().fill(node.color).frame(width: d, height: d)
-                .overlay(Circle().stroke(Color.primary.opacity(highlighted ? 0.6 : 0), lineWidth: 2))
-            if open > 0 {
-                Text("\(open)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                    .frame(minWidth: 15, minHeight: 15)
-                    .background(Theme.voices[3], in: .circle)
-                    .offset(x: 5, y: -5)
-            }
-        }
+        Circle().fill(node.color).frame(width: d, height: d)
+            .overlay(Circle().stroke(Color.primary.opacity(highlighted ? 0.6 : 0), lineWidth: 2))
         .overlay(alignment: node.labelRight ? .leading : .trailing) {
             Text(Theme.phone(node.person.name)).font(.caption.weight(highlighted ? .semibold : .regular)).lineLimit(1).fixedSize()
                 .offset(x: node.labelRight ? d + 6 : -(d + 6))

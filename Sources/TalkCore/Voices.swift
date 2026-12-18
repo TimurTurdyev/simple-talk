@@ -37,7 +37,7 @@ public enum Voices {
         }
     }
 
-    /// Кто в обещании: имя голоса, если его назвали; модель пишет метку и с заглавной ("Голос 2").
+    /// Имя голоса, если его назвали; модель пишет метку и с заглавной ("Голос 2").
     public static func speaker(_ who: String, _ names: [String: String]) -> String {
         names[who] ?? names[who.lowercased()] ?? who
     }

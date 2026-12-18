@@ -26,7 +26,7 @@ enum Docx {
 
         para(Run(text: t.title, bold: true, size: 36))
         para(Run(text: Format.info(t).joined(separator: " · "), gray: true))
-        let summary = t.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let summary = Summary.short(t.summary).trimmingCharacters(in: .whitespacesAndNewlines)
         if !summary.isEmpty {
             for raw in summary.split(separator: "\n") {
                 let line = raw.trimmingCharacters(in: .whitespaces)

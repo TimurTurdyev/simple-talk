@@ -242,26 +242,4 @@ extension Engine {
         terms.byID.withLock { $0[card.id] = TermCache.Terms(hash: card.textHash, counts: counts) }
         return counts
     }
-
-    /// Что было раньше по теме записи - для выписки задач: выжимки до трёх прошлых записей темы и их принятые
-    /// несделанные задачи. Пусто, если темы нет или прошлых записей нет.
-    public func topicContext(_ r: Record) -> String {
-        guard let topic = r.topic else { return "" }
-        let past = store.cards().filter { $0.topic == topic && $0.id != r.id && $0.done && $0.recorded < r.recorded }
-            .sorted { $0.recorded < $1.recorded }.suffix(3)
-        guard !past.isEmpty else { return "" }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "ru_RU")
-        day.dateFormat = "d MMM"
-        let blocks = past.map { c in
-            let when = day.string(from: c.recorded)
-            let open = (c.promises ?? []).filter { $0.state == "accepted" && !$0.done }.map { p in
-                "- " + (Glossary.key(p.who) == "я" ? "я" : "\(p.who) (прошлая встреча \(when))") + ": " + p.what
-            }
-            return "### Прошлый разговор \(when)\n\(c.summary.trimmingCharacters(in: .whitespacesAndNewlines))\n\nОткрытые дела с него:\n"
-                + (open.isEmpty ? "нет" : open.joined(separator: "\n"))
-        }
-        return "Для справки, что было раньше по этой же теме (не выписывай оттуда, только учитывай, кто что уже делает):\n\n"
-            + blocks.joined(separator: "\n\n") + "\n\nТеперь текущий разговор:"
-    }
 }

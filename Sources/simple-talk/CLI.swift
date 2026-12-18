@@ -12,7 +12,7 @@ struct CLI: AsyncParsableCommand {
         discussion: "Если приложение SimpleTalk запущено, команды идут через него; расшифровка файла работает и без него.",
         version: TalkAPI.version,
         subcommands: [Transcribe.self, Add.self, List.self, Show.self, Rename.self, Retry.self, Cancel.self, Remove.self,
-                      Ask.self, Promises.self, Extract.self, Rec.self, Watch.self, Status.self, Setup.self] + debugOnly,
+                      Ask.self, Extract.self, Rec.self, Watch.self, Status.self, Setup.self] + debugOnly,
         defaultSubcommand: Transcribe.self
     )
 
@@ -288,7 +288,7 @@ struct Ask: AsyncParsableCommand {
 
 struct Extract: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Задачи и выжимка из готовой расшифровки JSON тем же кодом, что в приложении: для замера на наборе.")
+        abstract: "Выжимка из готовой расшифровки JSON тем же кодом, что в приложении: для замера на наборе.")
 
     @Argument(help: "Файлы расшифровки JSON (simple-talk transcribe --format json или набор для замера).")
     var paths: [String]
@@ -296,17 +296,13 @@ struct Extract: AsyncParsableCommand {
     @Option(help: "Модель помощника.")
     var llm = "mlx-community/Qwen3-14B-4bit"
 
-    @Flag(name: .customLong("no-summary"), help: "Только задачи.")
-    var noSummary = false
-
     @Option(help: "Файл GGUF: через сервер GGUF (путь в SIMPLE_TALK_GGUF_SERVER или сборка из tools) вместо воркера.")
     var gguf: String?
 
     func run() async throws {
         struct Out: Encodable {
             var file: String
-            var summary: String?
-            var promises: [Promise]
+            var summary: String
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("simple-talk-extract-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -318,28 +314,9 @@ struct Extract: AsyncParsableCommand {
         let assistant = Assistant(engine: engine, llm: server, dir: dir.appendingPathComponent("index")) { llm }
         for path in paths {
             let t = try JSONDecoder.iso.decode(Transcript.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
-            let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-            let promises = try await assistant.findPromises(t.segments, record: name, llm: llm)
-            let summary = noSummary ? nil : try await assistant.writeSummary(t, llm: llm)
-            print(String(decoding: try JSONEncoder.iso.encode(Out(file: path, summary: summary, promises: promises)), as: UTF8.self))
+            let summary = try await assistant.writeSummary(t, llm: llm)
+            print(String(decoding: try JSONEncoder.iso.encode(Out(file: path, summary: summary)), as: UTF8.self))
             fflush(stdout)
-        }
-    }
-}
-
-struct Promises: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Обещания и задачи из разговоров.")
-
-    @Flag(help: "Показать и выполненные.")
-    var all = false
-
-    func run() async throws {
-        let items = try await APIClient().get([PromiseItem].self, "/promises", query: all ? [:] : ["open": "1"])
-        for i in items {
-            let p = i.promise
-            var line = (p.done ? "[x] " : "[ ] ") + (p.who.isEmpty ? "" : p.who + ": ") + p.what
-            if !p.dueWords.isEmpty { line += " (\(p.dueWords))" }
-            print(line + "  - \(i.title), \(Format.date(i.date)), \(Format.clock(p.at))")
         }
     }
 }

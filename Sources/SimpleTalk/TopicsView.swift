@@ -81,16 +81,11 @@ struct TopicView: View {
     @State private var question = ""
     @State private var adding = false
     @State private var choosing = false
-    @State private var reviewing = false
 
     var body: some View {
         if let t = model.topic(id) {
             let recs = model.records.filter { $0.topic == id }.sorted { $0.recorded > $1.recorded }
-            let rows = tasks(recs)
-            let inbox = recs.compactMap { r in
-                let ps = (r.promises ?? []).filter { $0.suggested && $0.shown }.sorted { $0.at < $1.at }
-                return ps.isEmpty ? nil : (record: r, promises: ps)
-            }
+            let rows = tasks
             Page(t.name, subtitle: "\(recs.count) \(plural(recs.count, "запись", "записи", "записей"))" + (t.archived ? ", в архиве" : "")) {
                 actions(t)
             } content: {
@@ -104,7 +99,7 @@ struct TopicView: View {
                 people(t)
                 if model.helper.on || HelperModel.light {
                     HStack(spacing: 8) {
-                        TextField("Спросить по этой теме: что решили, что обещали...", text: $question)
+                        TextField("Спросить по этой теме: что решили, что осталось...", text: $question)
                             .textFieldStyle(.field).onSubmit(ask)
                         Button("Спросить", action: ask).disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
@@ -113,30 +108,13 @@ struct TopicView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     SectionTitle("Задачи", count: rows.filter { !$0.done }.count)
                     TaskInput(placeholder: "Новая задача по теме", topic: id)
-                    ForEach(TaskRow.grouped(rows.filter { !$0.done }).flatMap(\.rows)) { TaskLine(row: $0, compact: true, showTopic: false) }
+                    ForEach(Todo.grouped(rows.filter { !$0.done }).flatMap(\.rows)) { TodoRow(todo: $0, compact: true, showTopic: false) }
                     let done = rows.filter(\.done)
                     if !done.isEmpty {
                         DisclosureGroup("Сделано (\(done.count))") {
-                            ForEach(done) { TaskLine(row: $0, compact: true, showTopic: false) }
+                            ForEach(done) { TodoRow(todo: $0, compact: true, showTopic: false) }
                         }
                         .foregroundStyle(.secondary)
-                    }
-                    if !inbox.isEmpty {
-                        let n = inbox.reduce(0) { $0 + $1.promises.count }
-                        Button { withAnimation(.easeOut(duration: 0.15)) { reviewing.toggle() } } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: reviewing ? "chevron.down" : "chevron.right")
-                                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 12)
-                                Image(systemName: "sparkle").foregroundStyle(Theme.voices[3])
-                                Text("Разобрать: \(n) \(plural(n, "предложение", "предложения", "предложений")) помощника")
-                                Spacer(minLength: 0)
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 8)
-                        .help("Принятые дела темы Мак сверяет со следующими разговорами и подскажет, что уже сделано")
-                        if reviewing { PromiseReview(groups: inbox) }
                     }
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -170,10 +148,8 @@ struct TopicView: View {
         }
     }
 
-    /// Свои задачи с этой темой и принятые дела её записей.
-    private func tasks(_ recs: [RecordCard]) -> [TaskRow] {
-        model.todos.filter { $0.topic == id }.map(TaskRow.own)
-            + recs.flatMap { r in (r.promises ?? []).filter { !$0.suggested && $0.shown }.map { TaskRow.promise(r, $0) } }
+    private var tasks: [Todo] {
+        model.todos.filter { $0.topic == id }
     }
 
     /// Люди темы метками в одну строку: крестик убирает, плюс добавляет.
@@ -204,14 +180,12 @@ struct TopicView: View {
     }
 
     /// Где дело сейчас - без модели: последний разговор, ближайший срок, что открыто и что решили в последний раз.
-    private func now(_ recs: [RecordCard], _ rows: [TaskRow]) -> some View {
+    private func now(_ recs: [RecordCard], _ rows: [Todo]) -> some View {
         let last = recs.first
-        let open = rows.filter { !$0.done && !$0.rejected }
-        let next = open.compactMap { r in r.due.map { (r, $0) } }.min { $0.1 < $1.1 }
-        let hints = recs.reduce(0) { n, r in n + (r.promises ?? []).filter { $0.doneHint?.open == true && !$0.done }.count }
+        let open = rows.filter { !$0.done }
+        let next = open.compactMap { t in t.dueAt.map { (t, $0) } }.min { $0.1 < $1.1 }
         let summed = recs.first { !$0.summary.isEmpty && $0.summary != Assistant.noSpeech }
         let agreed = summed.map { Summary.section($0.summary, "Договорились") } ?? []
-        let open2 = summed.map { Summary.section($0.summary, "Не решили") } ?? []
         return VStack(alignment: .leading, spacing: 10) {
             Text("Где сейчас").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             if let last {
@@ -227,17 +201,15 @@ struct TopicView: View {
             HStack(spacing: 14) {
                 Text("Открыто \(open.count)")
                 if let next {
-                    Text("Ближайший срок \(Theme.day(next.1)): \(title(next.0))").lineLimit(1)
+                    Text("Ближайший срок \(Theme.day(next.1)): \(next.0.heading)").lineLimit(1)
                         .foregroundStyle(next.1 < Calendar.current.startOfDay(for: Date()) ? Theme.voices[3] : .primary)
                 }
-                if hints > 0 { Text("Похоже, сделано: \(hints)").foregroundStyle(Theme.ink) }
             }
             if summed == nil {
-                Text("Выжимки пишутся сами у записей темы: здесь появится, о чём договорились и что не решили.")
+                Text("Выжимки пишутся сами у записей темы: здесь появится, о чем договорились.")
                     .foregroundStyle(.secondary)
             } else {
                 if !agreed.isEmpty { lines("Договорились", agreed, from: summed) }
-                if !open2.isEmpty { lines("Не решили", open2, from: summed) }
             }
         }
         .font(.callout)
@@ -252,13 +224,6 @@ struct TopicView: View {
             ForEach(Array(items.prefix(5).enumerated()), id: \.offset) { _, l in
                 Text("- " + l).fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-
-    private func title(_ row: TaskRow) -> String {
-        switch row {
-        case let .promise(_, p): p.what
-        case let .own(t): t.heading
         }
     }
 

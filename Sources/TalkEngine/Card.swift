@@ -6,7 +6,7 @@ import Crypto
 import Foundation
 import TalkCore
 
-/// Карточка записи: всё, что нужно спискам, людям, календарю, обещаниям и обзору, без текста разговора.
+/// Карточка записи: всё, что нужно спискам, людям, календарю и обзору, без текста разговора.
 /// Текст живёт в полной записи на диске и читается, только когда запись открывают или выгружают.
 public struct RecordCard: Codable, Sendable, Equatable, Identifiable {
     /// Сколько говорил голос: метка с правками, без имени - имя подставляется при показе.
@@ -32,7 +32,6 @@ public struct RecordCard: Codable, Sendable, Equatable, Identifiable {
     public var voiceprints: [String: [Float]] {
         prints.mapValues { d in d.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } }
     }
-    public var promises: [Promise]?
     public var notes: [Note]
     /// Участники, добавленные руками; nil у карточек, собранных до этого поля.
     public var people: [String]?
@@ -74,7 +73,6 @@ public struct RecordCard: Codable, Sendable, Equatable, Identifiable {
         names = r.names
         recognized = r.recognized
         prints = r.voiceprints.mapValues { v in v.withUnsafeBufferPointer { Data(buffer: $0) } }
-        promises = r.promises
         people = r.people.filter { !$0.deleted }.map(\.name)
         trashed = r.trashed
         topic = r.topic

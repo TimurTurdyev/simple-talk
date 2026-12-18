@@ -57,14 +57,12 @@ final class AppModel {
     /// Записи с телефона, которые ещё не открывали: метка "новая" в списке.
     private(set) var unseen: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "unseen") ?? [])
     @ObservationIgnored private var known: Set<String>?
-    /// Куда перемотать плеер, когда откроется запись: ссылка из ответа или обещания.
+    /// Куда перемотать плеер, когда откроется запись: ссылка из ответа или поиска.
     var pendingSeek: (id: String, at: Double)?
     /// Запрос поиска в боковой панели: найденные слова подсвечены в открытой записи.
     var query = ""
     /// Поиск нашёл записи только после исправления опечатки: так и пишем над списком.
     private(set) var searchFixed: String?
-    /// Открыть страницу обещаний сразу на разборе предложений (кнопка "Разобрать" на обзоре).
-    var reviewPromises = false
     @ObservationIgnored private var meetings: MeetingWatch?
     @ObservationIgnored private(set) var notesPanel: NotesPanel?
 
@@ -254,7 +252,7 @@ final class AppModel {
         guard t == "Диктофон" || t == "Созвон" || t.hasPrefix("Созвон · ") else { return nil }
         // Первая фраза - сказанное на самом деле; выжимка - только если фраз нет.
         if let phrase = r.firstPhrase { return phrase }
-        let summary = r.summary
+        let summary = Summary.short(r.summary)
         guard !summary.isEmpty, summary != Assistant.noSpeech else { return nil }
         return summary.split(separator: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "#-* ")) }
             .first { $0.split(separator: " ").count >= 3 }
@@ -310,33 +308,10 @@ final class AppModel {
         for r in records where r.status == .failed { retry(r.id) }
     }
 
-    /// Счётчик у раздела "Задачи": что просрочено или на сегодня среди принятых дел и своих задач.
+    /// Счетчик у раздела "Задачи": что просрочено или на сегодня.
     var dueCount: Int {
         let end = Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today
-        return records.reduce(0) { n, r in
-            n + (r.promises ?? []).filter { $0.open && !$0.suggested && ($0.dueDate(said: r.recorded) ?? .distantFuture) < end }.count
-        } + todos.filter { !$0.done && ($0.dueDate ?? .distantFuture) < end }.count
-    }
-
-    /// Предложения помощника, по которым пользователь ещё не решил; сомнительные не в счёт.
-    var suggestedCount: Int {
-        records.reduce(0) { $0 + ($1.promises ?? []).filter { $0.suggested && $0.shown }.count }
-    }
-
-    /// Голос или "кто" обещания - это вы: "я" или голос, названный вашим именем.
-    func isMe(_ label: String, in r: RecordCard) -> Bool {
-        People.isSelf(r.names[label] ?? label, selfName: engine.me.value)
-    }
-
-    /// Кто в обещании, как его узнает человек: "Я", имя голоса, а безымянный "собеседник" записи с одним
-    /// другим участником - этот участник (контакт звонка). Голос "голос N" не угадываем: им может быть и сам пользователь.
-    func who(_ label: String, in r: RecordCard) -> String {
-        if isMe(label, in: r) { return "Я" }
-        let named = Voices.speaker(label, r.names)
-        guard named == stereoSpeakers[1] else { return Theme.speaker(named) }
-        let others = People.participants(r, contacts: engine.contacts.all, selfName: engine.me.value)
-        guard others.count == 1, let other = others.first else { return Theme.speaker(named) }
-        return other.hasPrefix("+") ? Theme.phone(other) : other
+        return todos.filter { !$0.done && ($0.dueDate ?? .distantFuture) < end }.count
     }
 
     // byID не наблюдается, поэтому оба чтения трогают records: экран, показавший запись, перерисуется после её правки.
@@ -440,25 +415,6 @@ final class AppModel {
     func open(_ id: String, at: Double) {
         pendingSeek = (id, at)
         selection = id
-    }
-
-    func setPromise(_ id: String, promise: String, done: Bool) {
-        act { try engine.setPromise(id, promise: promise, done: done) }
-    }
-
-    func setPromiseState(_ id: String, promise: String, state: String) {
-        act { try engine.setPromise(id, promise: promise, state: state) }
-    }
-
-    /// Срок, поставленный руками; nil - без срока.
-    func setPromiseDue(_ id: String, promise: String, due: Date?) {
-        act { try engine.setPromise(id, promise: promise, due: due.map(Promise.dayFormat.string) ?? "") }
-    }
-
-    func setPromiseText(_ id: String, promise: String, what: String) {
-        let w = what.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !w.isEmpty else { return }
-        act { try engine.setPromise(id, promise: promise, what: w) }
     }
 
     // MARK: действия
@@ -719,10 +675,6 @@ final class AppModel {
         act { try engine.moveNote(id, note: note, at: at) }
     }
 
-    func addPromise(_ id: String, who: String, what: String, due: String, at: Double) {
-        act { try engine.addPromise(id, who: who, what: what, due: due, at: at) }
-    }
-
     func setPeople(_ id: String, add: [String] = [], remove: [String] = []) {
         act { try engine.setPeople(id, add: add, remove: remove) }
     }
@@ -742,17 +694,6 @@ final class AppModel {
         let was = record(id)?.topic
         act { try engine.setTopic(id, topic: topic) }
         if topic != nil && topic != was { Task { await helper.assistant.topicChanged(id) } }
-    }
-
-    /// Подсказку "похоже, сделано" подтвердили или отклонили.
-    func answerDoneHint(_ record: String, _ promise: String, done: Bool) {
-        if done { return setPromise(record, promise: promise, done: true) }
-        act {
-            try engine.update(record) { rec in
-                guard let i = rec.promises?.firstIndex(where: { $0.id == promise }) else { return }
-                rec.promises?[i].doneHint?.dismissed = true
-            }
-        }
     }
 
     func newTopic(_ name: String, for id: String?) {

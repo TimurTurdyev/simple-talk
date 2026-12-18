@@ -19,7 +19,7 @@ final class PhoneCallState {
     var ended: Bool { call.ended_ms != nil }
 }
 
-/// Окно звонка с телефона: Мак перед глазами, пока телефон у уха. Кто это, что ему передать, открытые обещания,
+/// Окно звонка с телефона: Мак перед глазами, пока телефон у уха. Кто это, свои задачи о нем,
 /// прошлый разговор и заметки по ходу, которые потом встанут в расшифровку.
 @MainActor
 final class PhoneCallPanel {
@@ -89,10 +89,6 @@ struct CallInfo {
     var known: Bool
     /// Свои задачи и заметки об этом человеке: "вернуть дрель", "спросить про отпуск".
     var own: [String]
-    /// "Кто: что" по всем разговорам, где дело касается этого человека.
-    var pass: [String]
-    var theirs: [Person.Ref]
-    var mine: [Person.Ref]
     var last: String?
     var lastDate: Date?
 
@@ -111,15 +107,8 @@ struct CallInfo {
             .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
             .prefix(5)
             .map { t in t.heading + (t.dueDate.map { " (\(Theme.day($0))" + (t.dueTime.map { ", \($0)" } ?? "") + ")" } ?? "") }
-        pass = (known ? People.about(name, in: model.records) : []).map { ref in
-            let who = Voices.speaker(ref.promise.who, model.record(ref.record)?.names ?? [:])
-            return "\(who): \(ref.promise.what)"
-        }
-        // Отклонённые и сомнительные предложения во время звонка только мешают.
-        theirs = Array((person?.theirs ?? []).filter(\.promise.open).prefix(5))
-        mine = Array((person?.mine ?? []).filter(\.promise.open).prefix(5))
         let card = person?.records.first.flatMap { model.record($0) }
-        last = card.map { Notify.plain($0.summary) }.flatMap { $0.isEmpty ? nil : String($0.split(separator: "\n").first ?? "") }
+        last = card.map { Notify.plain(Summary.short($0.summary)) }.flatMap { $0.isEmpty ? nil : String($0.split(separator: "\n").first ?? "") }
         lastDate = card?.recorded
     }
 }
@@ -149,20 +138,11 @@ private struct PhoneCallView: View {
             if !info.own.isEmpty {
                 block("Не забыть", info.own)
             }
-            if !info.pass.isEmpty {
-                block("Передать или спросить", info.pass)
-            }
-            if !info.theirs.isEmpty {
-                block("\(info.name): обещания", info.theirs.map { line($0.promise) })
-            }
-            if !info.mine.isEmpty {
-                block("Вы обещали", info.mine.map { line($0.promise) })
-            }
             if let last = info.last {
                 block("В прошлый раз" + (info.lastDate.map { ", " + Format.date($0) } ?? ""), [last])
             }
-            if info.own.isEmpty && info.pass.isEmpty && info.theirs.isEmpty && info.mine.isEmpty && info.last == nil {
-                Text(info.known ? "Открытых дел нет." : "С этим номером ещё не говорили.")
+            if info.own.isEmpty && info.last == nil {
+                Text(info.known ? "Открытых задач нет." : "С этим номером ещё не говорили.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Divider()
@@ -191,10 +171,6 @@ private struct PhoneCallView: View {
         let sec = Int(max(0, (end ?? now).timeIntervalSince(start)))
         let time = String(format: "%d:%02d", sec / 60, sec % 60)
         return end == nil ? "Идёт звонок, \(time)" : "Звонок закончился, \(time)"
-    }
-
-    private func line(_ p: Promise) -> String {
-        p.what + (p.dueWords.isEmpty ? "" : " (\(p.dueWords))")
     }
 
     private func block(_ title: String, _ lines: [String]) -> some View {

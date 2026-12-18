@@ -56,7 +56,7 @@ struct TaskView: View {
             .confirmationDialog("Удалить задачу?", isPresented: $deleting) {
                 Button("Удалить", role: .destructive) {
                     model.removeTodo(id)
-                    model.selection = Nav.promises
+                    model.selection = Nav.tasks
                 }
             } message: {
                 Text("На телефоне она тоже пропадёт." + (model.voice(for: id) == nil ? "" : " Голос останется обычной записью."))
@@ -64,7 +64,7 @@ struct TaskView: View {
         } else {
             Page("Задачи нет") {
                 EmptyState("Задачу удалили", "На телефоне или здесь.") {
-                    Button("К задачам") { model.selection = Nav.promises }
+                    Button("К задачам") { model.selection = Nav.tasks }
                 }
             }
         }
@@ -96,7 +96,7 @@ struct TaskView: View {
             .fixedSize()
             Button("Готово") {
                 saveNow()
-                let to = model.back.flatMap { $0 == Nav.task(id) ? nil : $0 } ?? Nav.promises
+                let to = model.back.flatMap { $0 == Nav.task(id) ? nil : $0 } ?? Nav.tasks
                 model.selection = to
             }
             .keyboardShortcut(.cancelAction)

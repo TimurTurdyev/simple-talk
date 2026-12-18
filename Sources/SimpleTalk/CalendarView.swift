@@ -3,16 +3,15 @@ import SwiftUI
 import TalkCore
 import TalkEngine
 
-/// Что лежит на дне календаря: разговор, обещание из разговора или своя задача.
+/// Что лежит на дне календаря: разговор или своя задача.
 struct DayItems {
     var records: [RecordCard] = []
-    var promises: [(record: RecordCard, promise: Promise)] = []
     var todos: [Todo] = []
 
-    var isEmpty: Bool { records.isEmpty && promises.isEmpty && todos.isEmpty }
+    var isEmpty: Bool { records.isEmpty && todos.isEmpty }
 }
 
-/// Календарь: разговоры по дням и сроки обещаний на настоящих датах.
+/// Календарь: разговоры по дням и сроки своих задач на настоящих датах.
 struct CalendarView: View {
     @Environment(AppModel.self) private var model
     @State private var month = Calendar.current.startOfMonth(Date())
@@ -26,9 +25,6 @@ struct CalendarView: View {
         var out: [Date: DayItems] = [:]
         for r in model.records where r.status == .done {
             out[cal.startOfDay(for: r.recorded), default: DayItems()].records.append(r)
-            for p in r.promises ?? [] where p.open {
-                if let d = p.dueDate(said: r.recorded) { out[cal.startOfDay(for: d), default: DayItems()].promises.append((r, p)) }
-            }
         }
         for t in model.todos where !t.done {
             if let d = t.dueDate { out[cal.startOfDay(for: d), default: DayItems()].todos.append(t) }
@@ -41,7 +37,6 @@ struct CalendarView: View {
         let days = byDay
         let today = cal.startOfDay(for: Date())
         let overdue = days.filter { $0.key < today }.values.reduce(into: DayItems()) { acc, d in
-            acc.promises += d.promises
             acc.todos += d.todos
         }
         Page(monthTitle, subtitle: subtitle(days), width: .infinity) {
@@ -57,7 +52,7 @@ struct CalendarView: View {
         } content: {
             let side = VStack(alignment: .leading, spacing: 28) {
                 DayDetail(day: picked, items: days[picked] ?? DayItems())
-                if !overdue.promises.isEmpty || !overdue.todos.isEmpty {
+                if !overdue.todos.isEmpty {
                     OverdueBlock(items: overdue)
                 }
             }
@@ -85,7 +80,7 @@ struct CalendarView: View {
     private func subtitle(_ days: [Date: DayItems]) -> String {
         let inMonth = days.filter { cal.isDate($0.key, equalTo: month, toGranularity: .month) }.values
         let talks = inMonth.reduce(0) { $0 + $1.records.count }
-        let dues = inMonth.reduce(0) { $0 + $1.promises.count + $1.todos.count }
+        let dues = inMonth.reduce(0) { $0 + $1.todos.count }
         let said = talks == 0 ? "Разговоров нет" : "\(talks) \(plural(talks, "разговор", "разговора", "разговоров"))"
         return dues == 0 ? said : said + ", \(dues) \(plural(dues, "срок", "срока", "сроков"))"
     }
@@ -202,8 +197,7 @@ private struct DayCell: View {
 
     private var lines: [(text: String, color: Color, due: Bool)] {
         // Сроки первыми: их нельзя пропустить, а разговоры дня видны и в списке справа.
-        items.promises.map { ($0.promise.what, Theme.voices[3], true) }
-            + items.todos.map { ($0.heading, Theme.voices[3], true) }
+        items.todos.map { ($0.heading, Theme.voices[3], true) }
             + items.records.map { r in (Format.time(r.recorded) + " " + model.title(r), color(r), false) }
     }
 
@@ -237,10 +231,9 @@ struct DayDetail: View {
                     ForEach(items.records) { r in DayRecordRow(record: r) }
                 }
             }
-            if !items.promises.isEmpty || !items.todos.isEmpty {
+            if !items.todos.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionTitle("Сроки", count: items.promises.count + items.todos.count)
-                    ForEach(items.promises, id: \.promise.id) { PromiseRow(record: $0.record, promise: $0.promise, compact: true) }
+                    SectionTitle("Сроки", count: items.todos.count)
                     ForEach(items.todos) { TodoRow(todo: $0, compact: true) }
                 }
             }
@@ -299,15 +292,14 @@ private struct OverdueBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.circle.fill")
-                SectionTitle("Срок прошёл", count: items.promises.count + items.todos.count)
+                SectionTitle("Срок прошёл", count: items.todos.count)
             }
             .foregroundStyle(Theme.voices[3])
             .padding(.bottom, 2)
             ForEach(items.todos.prefix(6)) { TodoRow(todo: $0, compact: true) }
-            ForEach(items.promises.prefix(max(0, 6 - items.todos.count)), id: \.promise.id) { PromiseRow(record: $0.record, promise: $0.promise, compact: true) }
-            let total = items.promises.count + items.todos.count
+            let total = items.todos.count
             if total > 6 {
-                Button("Все просроченные: \(total)") { model.selection = Nav.promises }.buttonStyle(.link).padding(.top, 6)
+                Button("Все просроченные: \(total)") { model.selection = Nav.tasks }.buttonStyle(.link).padding(.top, 6)
             }
         }
         .padding(14)

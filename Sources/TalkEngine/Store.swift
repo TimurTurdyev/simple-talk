@@ -45,8 +45,8 @@ public struct Record: Codable, Sendable, Equatable, Identifiable {
     public var voiceprints: [String: [Float]]
     /// Метки, которым имя дало узнавание, а не человек: их показываем с пометкой.
     public var recognized: [String]
-    /// Обещания и задачи из разговора; nil - ещё не выписаны.
-    public var promises: [Promise]?
+    /// Дела, которые прежние версии выписывали из разговора: не читаются, но хранятся как были, чтобы откат их вернул.
+    public var promises: RawJSON?
     /// Пометки пользователя: по ходу созвона - со временем, после - без.
     public var notes: [Note] = []
     /// Участники, добавленные руками на Маке или с телефона; убранные остаются с deleted, чтобы слияние их не вернуло.
@@ -147,7 +147,7 @@ extension Record {
         marks = try c.decodeIfPresent([Mark].self, forKey: .marks) ?? []
         voiceprints = try c.decodeIfPresent([String: [Float]].self, forKey: .voiceprints) ?? [:]
         recognized = try c.decodeIfPresent([String].self, forKey: .recognized) ?? []
-        promises = try c.decodeIfPresent([Promise].self, forKey: .promises)
+        promises = try c.decodeIfPresent(RawJSON.self, forKey: .promises)
         notes = try c.decodeIfPresent([Note].self, forKey: .notes) ?? []
         deletedNotes = try c.decodeIfPresent([String].self, forKey: .deletedNotes) ?? []
         people = try c.decodeIfPresent([Participant].self, forKey: .people) ?? []

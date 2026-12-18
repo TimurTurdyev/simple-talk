@@ -9,7 +9,7 @@ struct RecordView: View {
     @Environment(AppModel.self) private var model
     let record: Record
 
-    /// Карточка этой записи: по ней название, речь и обещания считаются так же, как в списках.
+    /// Карточка этой записи: по ней название и речь считаются так же, как в списках.
     private var card: RecordCard { model.record(record.id) ?? RecordCard(record) }
     @State private var player: Player
     @State private var editing: Reply?
@@ -58,14 +58,14 @@ struct RecordView: View {
         let missing: [String]
         /// Метки голосов с учётом правок, по порядку появления.
         let voices: [String]
-        /// Где прозвучали договорённости и открытые вопросы выжимки.
+        /// Где прозвучали договоренности выжимки.
         let summaryAt: [String: Double]
 
         init(_ r: Record) {
             view = r.view
             replies = Format.replies(view.segments)
-            let summary = view.summary
-            let items = ["Договорились", Summary.maybeAgreed, "Не решили"].flatMap { Summary.section(summary, $0) }
+            let summary = Summary.short(view.summary)
+            let items = ["Договорились", Summary.maybeAgreed].flatMap { Summary.section(summary, $0) }
             let at = Summary.times(items, in: replies, of: view.segments)
             summaryAt = Dictionary(zip(items, at).compactMap { i, t in t.map { (i, $0) } }, uniquingKeysWith: { a, _ in a })
             palette = VoicePalette(view.segments, me: r.names["я"])
@@ -385,7 +385,7 @@ struct RecordView: View {
                 .help("Выгрузить текст в Word, Markdown, субтитры или скопировать звук, чтобы вставить в чат")
             }
             Button { toggleInspector() } label: { Label("Инспектор", systemImage: "sidebar.trailing") }
-                .help("Голоса, выжимка, обещания (⌘⌥I)")
+                .help("Голоса, выжимка, сведения (⌘⌥I)")
                 .keyboardShortcut("i", modifiers: [.command, .option])
         }
     }
@@ -520,7 +520,7 @@ struct PlayerBar: View {
     }
 }
 
-/// Инспектор записи: голоса с переименованием на месте, выжимка, обещания, сведения.
+/// Инспектор записи: голоса с переименованием на месте, выжимка, сведения.
 struct RecordInspector: View {
     @Environment(AppModel.self) private var model
     let record: Record
@@ -528,7 +528,7 @@ struct RecordInspector: View {
     let voices: [String]
     let player: Player
 
-    /// Карточка этой записи: по ней название, речь и обещания считаются так же, как в списках.
+    /// Карточка этой записи: по ней название и речь считаются так же, как в списках.
     private var card: RecordCard { model.record(record.id) ?? RecordCard(record) }
 
     var body: some View {
@@ -539,7 +539,7 @@ struct RecordInspector: View {
                 if let m = record.meta, m.isCall {
                     CallerRow(number: m.number)
                 }
-                // Безымянные голоса - дело на сейчас: от имён зависят обещания и люди. Названные уходят вниз.
+                // Безымянные голоса - дело на сейчас: от имен зависят выжимка и люди. Названные уходят вниз.
                 if unnamed { voicesBlock(palette: palette, shares: shares, total: total) }
                 if record.result != nil {
                     VStack(alignment: .leading, spacing: 10) {
@@ -554,12 +554,12 @@ struct RecordInspector: View {
                                     .disabled(!Worker.appleSilicon)
                             }
                         }
-                        let summary = view.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let summary = Summary.short(view.summary).trimmingCharacters(in: .whitespacesAndNewlines)
                         if !summary.isEmpty {
                             SummaryBox(text: summary, compact: true, folded: true, times: derived.summaryAt) { player.seek($0) }
                         } else {
                             Text(HelperModel.light ? HelperModel.lightNote : !model.helper.on ? "Выжимку пишет помощник: включите его в настройках."
-                                : "О чём говорили, о чём договорились, задачи.")
+                                : "О чем говорили и о чем договорились.")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     }
@@ -569,18 +569,6 @@ struct RecordInspector: View {
                 }
                 if let sp = model.speech(card) {
                     SpeechBlock(stats: sp, compact: true)
-                }
-                if let promises = record.promises, !promises.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        SectionTitle("Обещания", count: promises.filter(\.open).count)
-                        RecheckButton(record: card, suggested: promises.filter(\.suggested).count)
-                        let fold = SuggestedFold.folds(card)
-                        let sure = promises.filter { $0.doubt != true || !$0.suggested }
-                        ForEach(sure.filter { !fold || !$0.suggested }) { p in PromiseRow(record: card, promise: p, inRecord: true, compact: true) }
-                        if fold { SuggestedFold(record: card, promises: sure.filter(\.suggested), inRecord: true) }
-                        SuggestedFold(record: card, promises: promises.filter { $0.suggested && $0.doubt == true }, inRecord: true,
-                                      title: "Помощник сомневается")
-                    }
                 }
                 if record.result != nil && !HelperModel.light {
                     FindAbout(record: record, player: player)
@@ -1117,8 +1105,7 @@ struct MarkRow: View {
 struct SummaryBox: View {
     let text: String
     var compact = false
-    /// Выжимка записи: сверху "Коротко", пересказ и первые договорённости, открытые вопросы и цифры - по нажатию.
-    /// "Договорились" верны в три четверти строк, "Не решили" - в четверть, и показывать их одинаково нельзя.
+    /// Выжимка записи: "Коротко" и первые договоренности, остальные и сомнительные - по нажатию.
     var folded = false
     /// Где прозвучал пункт: время справа, по нажатию - слушать с этого места.
     var times: [String: Double] = [:]
@@ -1126,8 +1113,6 @@ struct SummaryBox: View {
     var seek: ((Double) -> Void)?
     @State private var allAgreed = false
     @State private var maybeShown = false
-    @State private var openShown = false
-    @State private var restShown = false
 
     static let shown = 5
 
@@ -1148,45 +1133,24 @@ struct SummaryBox: View {
     }
 
     @ViewBuilder private var foldedBody: some View {
-        let parts = Summary.sections(text)
         let agreed = Summary.section(text, "Договорились")
-        let declined = Summary.section(text, "Решили не делать")
         let maybe = Summary.section(text, Summary.maybeAgreed)
-        let open = Summary.section(text, "Не решили")
-        let rest = parts.filter { !["Коротко", "Пересказ", "Договорились", "Решили не делать", Summary.maybeAgreed, "Не решили"].contains($0.title) }
-        ForEach(Array(Self.parse(parts.first { $0.title == "Коротко" }?.lines ?? []).enumerated()), id: \.offset) { _, line in row(line) }
-        // Пересказ - главное в выжимке, он не прячется.
-        ForEach(Array(Self.parse(parts.first { $0.title == "Пересказ" }?.lines ?? []).enumerated()), id: \.offset) { _, line in row(line) }
+        // Выжимка без разделов (написана руками или старой версией) показывается целиком.
+        if Summary.sections(text).isEmpty {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in row(line) }
+        }
+        ForEach(Array(Self.parse(Summary.sections(text).first { $0.title == "Коротко" }?.lines ?? []).enumerated()), id: \.offset) { _, line in row(line) }
         if !agreed.isEmpty {
             row(.heading("Договорились"))
             ForEach(Array((allAgreed ? agreed : Array(agreed.prefix(Self.shown))).enumerated()), id: \.offset) { _, t in row(.bullet(t)) }
             if agreed.count > Self.shown {
-                fold(allAgreed ? "Свернуть" : "Ещё \(agreed.count - Self.shown)", open: $allAgreed)
+                fold(allAgreed ? "Свернуть" : "Еще \(agreed.count - Self.shown)", open: $allAgreed)
             }
-        }
-        if !declined.isEmpty {
-            row(.heading("Решили не делать"))
-            ForEach(Array(declined.enumerated()), id: \.offset) { _, t in row(.bullet(t)) }
         }
         if !maybe.isEmpty {
             fold("\(Summary.maybeAgreed): \(maybe.count)", note: "проверьте по записи", open: $maybeShown)
             if maybeShown {
                 ForEach(Array(maybe.enumerated()), id: \.offset) { _, t in row(.bullet(t)) }
-            }
-        }
-        if !open.isEmpty {
-            fold("Возможно, не решили: \(open.count)", note: "проверьте по записи", open: $openShown)
-            if openShown {
-                ForEach(Array(open.enumerated()), id: \.offset) { _, t in row(.bullet(t)) }
-            }
-        }
-        if !rest.isEmpty {
-            fold(rest.map(\.title).joined(separator: ", "), open: $restShown)
-            if restShown {
-                ForEach(Array(rest.enumerated()), id: \.offset) { _, s in
-                    if rest.count > 1 { row(.heading(s.title)) }
-                    ForEach(Array(Self.parse(s.lines).enumerated()), id: \.offset) { _, line in row(line) }
-                }
             }
         }
     }
@@ -1386,7 +1350,7 @@ extension Format {
     }
 }
 
-/// "Было что-то про...": место в записи по теме и дело из него одним щелчком.
+/// "Было что-то про...": место в записи по теме.
 struct FindAbout: View {
     @Environment(AppModel.self) private var model
     let record: Record
@@ -1415,17 +1379,6 @@ struct FindAbout: View {
                             .buttonStyle(.borderless).font(.caption.monospacedDigit())
                         VStack(alignment: .leading, spacing: 3) {
                             Text(h.quote).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            if !h.what.isEmpty {
-                                HStack(spacing: 8) {
-                                    Text((h.who.isEmpty ? "" : h.who + ": ") + h.what + (h.due.isEmpty ? "" : " (\(h.due))"))
-                                        .font(.callout).fixedSize(horizontal: false, vertical: true)
-                                    Button("Сделать задачей") {
-                                        model.addPromise(record.id, who: h.who, what: h.what, due: h.due, at: h.at)
-                                        model.helper.clearFound(record.id)
-                                    }
-                                    .controlSize(.small)
-                                }
-                            }
                         }
                     }
                 }
@@ -1536,26 +1489,5 @@ struct TopicBlock: View {
         model.newTopic(name, for: card.id)
         naming = false
         name = ""
-    }
-}
-
-/// "Проверить внимательнее": модель перечитывает каждое предложение с размышлениями, лишних становится меньше.
-struct RecheckButton: View {
-    @Environment(AppModel.self) private var model
-    let record: RecordCard
-    let suggested: Int
-
-    var body: some View {
-        if let p = model.helper.rechecking[record.id] {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(p.total > 0 ? "Проверяю предложения: \(p.done) из \(p.total)" : "Проверяю предложения...")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-        } else if suggested > 0 && model.helper.on {
-            Button("Проверить внимательнее") { model.helper.recheck(record.id) }
-                .buttonStyle(.plain).foregroundStyle(Theme.ink).font(.callout)
-                .help("Модель перечитает каждое предложение с размышлениями, сомнительные свернёт в \"Помощник сомневается\". Долго: на длинный созвон - десятки минут.")
-        }
     }
 }

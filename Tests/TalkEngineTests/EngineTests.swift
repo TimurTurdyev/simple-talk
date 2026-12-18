@@ -422,18 +422,12 @@ func liveAssistant() async throws {
     let engine = Engine(store: try Store(dir: records)) { _, _ in Transcript() }
     let a = Assistant(engine: engine, dir: dir.appendingPathComponent("index")) { "mlx-community/Qwen3-14B-4bit" }
     let id = ProcessInfo.processInfo.environment["SIMPLE_TALK_RECORD"] ?? "b279794bf6d1"
-    try engine.update(id) { $0.promises = nil }
     let started = Date()
     try await a.digest(id)
     print("разбор \(id): \(Int(Date().timeIntervalSince(started))) с")
     let r = try engine.store.get(id)
-    print("обещания:", r.promises.map { "\($0.count)" } ?? "nil", "реплик:", Format.replies(r.view.segments).count)
-    for p in r.promises ?? [] { print("обещание:", p.who, "-", p.what, "-", p.due, "-", Format.clock(p.at)) }
-    struct Req: Encodable, Sendable { var model: String; var system: String; var prompt: String; var max_tokens: Int }
-    struct Res: Decodable, Sendable { var text: String }
-    let raw: Res = try await WorkerSession().call("llm", Req(model: "mlx-community/Qwen3-14B-4bit", system: Prompts.promisesSystem,
-                                                              prompt: Prompts.promises(r.view.segments).first ?? "", max_tokens: 800))
-    print("ответ модели:", raw.text)
+    print("реплик:", Format.replies(r.view.segments).count)
+    print("выжимка:", r.result?.summary ?? "")
     await a.shutdown()
 }
 
@@ -475,36 +469,18 @@ func liveAsk() async throws {
     await a.shutdown()
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SIMPLE_TALK_PROMISE_PROBE"] != nil))
-func livePromiseProbe() async throws {
-    struct Req: Encodable, Sendable { var model: String; var system: String; var prompt: String; var max_tokens: Int }
-    struct Res: Decodable, Sendable { var text: String }
-    let segs = [
-        Seg(start: 10, end: 14, speaker: "я", text: "Хорошо, я тогда пришлю тебе счёт до пятницы."),
-        Seg(start: 15, end: 20, speaker: "Глеб", text: "Отлично. А я в понедельник посмотрю договор и перезвоню."),
-        Seg(start: 21, end: 26, speaker: "я", text: "И не забудь Марине сказать про доставку."),
-        Seg(start: 27, end: 30, speaker: "Глеб", text: "Ага, скажу сегодня вечером. Погода, кстати, отличная."),
-    ]
-    let res: Res = try await WorkerSession().call("llm", Req(model: "mlx-community/Qwen3-14B-4bit", system: Prompts.promisesSystem,
-                                                              prompt: Prompts.promises(segs)[0], max_tokens: 600))
-    for p in Prompts.parsePromises(res.text, record: "x") { print("обещание:", p.who, "|", p.what, "|", p.due, "|", Format.clock(p.at)) }
-}
-
 @Suite struct PeopleTests {
-    func rec(_ id: String, number: String? = nil, names: [String: String], promises: [Promise] = [], daysAgo: Double) -> Record {
+    func rec(_ id: String, number: String? = nil, names: [String: String], daysAgo: Double) -> Record {
         Record(id: id, title: id, files: [], hash: id, size: 0,
                meta: number.map { Meta(time: Date(), direction: "in", number: $0) },
                created: Date(), recorded: Date().addingTimeInterval(-daysAgo * 86400), settings: Settings(), status: .done,
                queuedAt: nil, error: nil, result: Transcript(duration: 600), names: names, edits: [:], marks: [],
-               voiceprints: [:], recognized: [], promises: promises)
+               voiceprints: [:], recognized: [], promises: nil)
     }
 
     @Test func buildsPeopleFromVoicesAndNumbers() {
         let records = [
-            rec("call", number: "+7999", names: ["голос 1": "Олег", "голос 2": "Глеб"], promises: [
-                Promise(id: "p1", who: "я", what: "прислать счёт"),
-                Promise(id: "p2", who: "Глеб", what: "перезвонить", due: "во вторник"),
-            ], daysAgo: 1),
+            rec("call", number: "+7999", names: ["голос 1": "Олег", "голос 2": "Глеб"], daysAgo: 1),
             rec("meet", names: ["голос 1": "Глеб Соколов", "голос 2": "Дарья"], daysAgo: 3),
             rec("anon", number: "+7000", names: [:], daysAgo: 5),
         ]
@@ -513,7 +489,6 @@ func livePromiseProbe() async throws {
         #expect(people.map(\.name) == ["Глеб", "Глеб Соколов", "Дарья", "+7000"])
         let ivan = people[0]
         #expect(ivan.numbers == ["+7999"], "номер звонка с одним названным собеседником - его")
-        #expect(ivan.mine.map(\.promise.what) == ["прислать счёт"] && ivan.theirs.map(\.promise.what) == ["перезвонить"])
         #expect(People.numberLinks(cards, selfName: "Олег") == ["+7999": "Глеб"])
 
         let linked = People.build(cards, contacts: ["+7000": "Дарья"], selfName: "Олег")
@@ -599,13 +574,33 @@ func liveEnhanceNotes() async throws {
     await a.shutdown()
 }
 
+@Suite struct AssistantQueueTests {
+    @Test func textWorkOnlyWhereItIsNeeded() {
+        var r = PeopleTests().rec("a", names: [:], daysAgo: 1)
+        r.result = Transcript(duration: 60, summary: "", segments: [Seg(start: 0, end: 4, speaker: "голос 1", text: "Привет.")])
+        #expect(Assistant.needsText(RecordCard(r), writes: true, summaries: true))
+        #expect(!Assistant.needsText(RecordCard(r), writes: false, summaries: true), "модель не выбрана")
+        #expect(!Assistant.needsText(RecordCard(r), writes: true, summaries: false), "выжимки выключены, записи не в теме")
+        var topic = r
+        topic.topic = "t1"
+        #expect(Assistant.needsText(RecordCard(topic), writes: true, summaries: false), "запись в теме получает выжимку всегда")
+        var task = r
+        task.task = "todo1"
+        #expect(!Assistant.needsText(RecordCard(task), writes: true, summaries: true), "голос заметки - не разговор")
+        var done = r
+        done.result?.summary = "## Коротко\nПро счет."
+        #expect(!Assistant.needsText(RecordCard(done), writes: true, summaries: true))
+        done.notes = [Note(at: 3, text: "счет")]
+        #expect(Assistant.needsText(RecordCard(done), writes: true, summaries: false), "пометку надо дописать")
+    }
+}
+
 @Suite struct VaultTests {
     func record(_ id: String, title: String, daysAgo: Double) -> Record {
-        var r = PeopleTests().rec(id, names: ["голос 1": "Глеб Соколов", "голос 2": "Олег"], promises: [
-            Promise(id: "p", who: "голос 2", what: "прислать счёт", due: "до пятницы", at: 9),
-        ], daysAgo: daysAgo)
+        var r = PeopleTests().rec(id, names: ["голос 1": "Глеб Соколов", "голос 2": "Олег"], daysAgo: daysAgo)
         r.title = title
-        r.result = Transcript(duration: 48, summary: "## Коротко\nДоговорились о поставке.", segments: [
+        r.promises = .array([.object(["id": .string("p"), "who": .string("голос 2"), "what": .string("прислать счет")])])
+        r.result = Transcript(duration: 48, summary: "## Коротко\nДоговорились о поставке.\n## Не решили\n- упаковку", segments: [
             Seg(start: 0, end: 4, speaker: "голос 1", text: "Привет."),
             Seg(start: 5, end: 9, speaker: "голос 2", text: "Пришлю счёт до пятницы."),
         ])
@@ -613,10 +608,11 @@ func liveEnhanceNotes() async throws {
         return r
     }
 
-    @Test func pageLinksPeopleAndDueDate() {
+    @Test func pageLinksPeopleWithShortSummary() {
         let md = Vault.markdown(record("a", title: "Созвон: поставка / октябрь", daysAgo: 1), selfName: "Олег")
         #expect(md.contains("people: [\"[[Глеб Соколов]]\"]"), "себя в людях нет")
-        #expect(md.contains("- [ ] Я: прислать счёт (до пятницы) [due:: "))
+        #expect(md.contains("Договорились о поставке.") && !md.contains("упаковку"), "выжимка короткая")
+        #expect(!md.contains("прислать счет"), "дел прежних версий на странице нет")
         #expect(md.contains("### Коротко") && md.contains("  - Счёт до пятницы [0:05]"))
         #expect(md.contains("**0:05** **Олег:** Пришлю счёт до пятницы."))
         #expect(Vault.page(RecordCard(record("a", title: "Созвон: поставка / октябрь", daysAgo: 1))).hasSuffix("Созвон- поставка - октябрь"))
@@ -912,27 +908,32 @@ func liveEnhanceNotes() async throws {
     }
 }
 
-@Suite struct PromiseEditTests {
-    /// Срок и текст правят с двух устройств: у каждого поля своё время, старая правка не перебивает новую,
-    /// пустой срок снимает его, а поставленный руками день заменяет прозвучавшую фразу.
-    @Test func fieldsMergeSeparately() async throws {
+@Suite struct LegacyPromisesTests {
+    /// Дела, выписанные прежними версиями, лежат в файле записи как были: правки и переименования их не трогают,
+    /// чтобы откат на прошлую версию вернул их.
+    @Test func rawValueSurvivesResave() async throws {
         let dir = try tempDir()
-        let store = try Store(dir: dir.appendingPathComponent("records"))
-        let engine = Engine(store: store) { _, _ in Transcript(segments: []) }
-        let r = try store.create(Call(files: [try audio(dir, "a.m4a")]), settings: Settings()).record
-        try store.update(r.id) { $0.promises = [Promise(id: "p", who: "я", what: "прислать счёт", due: "до пятницы")] }
-        let t0 = Date(timeIntervalSince1970: 1_800_000_000), t1 = t0.addingTimeInterval(60), t2 = t0.addingTimeInterval(120)
-        try engine.setPromise(r.id, promise: "p", due: "2027-01-15", at: t1)
-        try engine.setPromise(r.id, promise: "p", what: "прислать счёт и акт", at: t2)
-        try engine.setPromise(r.id, promise: "p", due: "2027-01-10", what: "старый текст", at: t0)
-        var p = try #require(store.get(r.id).promises?.first)
-        #expect(p.what == "прислать счёт и акт" && p.dueOn == "2027-01-15" && p.due.isEmpty, "старая правка ничего не перебила")
-        #expect(p.dueWords == "15 января")
-        let day = try #require(p.dueDate(said: t0))
-        #expect(Calendar.current.dateComponents([.year, .month, .day], from: day) == DateComponents(year: 2027, month: 1, day: 15))
-        try engine.setPromise(r.id, promise: "p", due: "", at: t2)
-        p = try #require(store.get(r.id).promises?.first)
-        #expect(p.dueDate(said: t0) == nil && p.dueWords.isEmpty, "срок сняли")
+        let records = dir.appendingPathComponent("records")
+        let r = try await Engine(store: try Store(dir: records)).add([try audio(dir, "встреча.ogg")], settings: Settings())[0]
+        let file = records.appendingPathComponent(r.id + ".json")
+        let legacy = #"[{"id":"p1","who":"Нина","what":"прислать ссылку","due":"","at":12.5,"done":false,"state":"suggested","items":["раз",null],"doneHint":{"record":"x","at":3,"dismissed":true},"due_on":null}]"#
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["promises"] = try JSONSerialization.jsonObject(with: Data(legacy.utf8))
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+
+        let engine = Engine(store: try Store(dir: records))
+        try engine.update(r.id) { r in
+            r.status = .done
+            r.names = ["голос 1": "Нина"]
+        }
+        try engine.rename(r.id, voice: "голос 1", to: "Нина Андреевна")
+        try engine.renamePerson("Нина Андреевна", to: "Нина")
+
+        let saved = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let before = try JSONDecoder().decode(RawJSON.self, from: Data(legacy.utf8))
+        let after = try JSONDecoder().decode(RawJSON.self, from: JSONSerialization.data(withJSONObject: try #require(saved["promises"])))
+        #expect(after == before)
+        #expect((saved["names"] as? [String: String]) == ["голос 1": "Нина"], "запись и правда пересохранена")
     }
 }
 
@@ -1056,7 +1057,6 @@ func liveEnhanceNotes() async throws {
         try engine.update(r.id) { r in
             r.status = .done
             r.names = ["голос 1": "Нина", "голос 2": "Борис"]
-            r.promises = [Promise(id: "p1", who: "Нина", what: "прислать ссылку", due: "", at: 0)]
         }
         try engine.setPeople(r.id, add: ["Нина"])
         engine.contacts.set("+79000000017", "Нина")
@@ -1073,7 +1073,6 @@ func liveEnhanceNotes() async throws {
         let after = try store.get(r.id)
         #expect(after.names == ["голос 1": "Нина Андреевна", "голос 2": "Борис"])
         #expect(after.people.filter { !$0.deleted }.map(\.name) == ["Нина Андреевна"])
-        #expect(after.promises?.first?.who == "Нина Андреевна")
         #expect(engine.contacts.name("+79000000017") == "Нина Андреевна")
         #expect(engine.voices.all.map(\.name) == ["Нина Андреевна"] && engine.voices.all[0].prints.count == 2, "голоса соединились")
         let members = engine.topics.get(topic.id)!.people.filter { !$0.deleted }
@@ -1109,12 +1108,11 @@ func liveEnhanceNotes() async throws {
             try engine.rename(id, voice: "голос 1", to: "Аркадий")
             try engine.rename(id, voice: "голос 2", to: "я")
         }
-        try engine.update(second.id) { $0.promises = [Promise(id: "p", who: "Аркадий", what: "прислать визуал", due: "", at: 0)] }
         let hint = engine.misnamed(try engine.store.get(second.id))
         #expect(hint?.voice == "голос 1" && hint?.other == "голос 2" && hint?.source == first.id)
         try engine.swapNames(second.id, "голос 1", "голос 2")
         let fixed = try engine.store.get(second.id)
-        #expect(fixed.names == ["голос 1": "я", "голос 2": "Аркадий"] && fixed.promises?.first?.who == "я")
+        #expect(fixed.names == ["голос 1": "я", "голос 2": "Аркадий"] )
         let other = try engine.store.get(first.id)
         #expect(engine.misnamed(fixed) == nil && engine.misnamed(other) == nil, "книга починилась, подсказок нет")
     }
@@ -1138,7 +1136,7 @@ func liveEnhanceNotes() async throws {
     /// Имя из Telegram и имя, вписанное руками, - один человек; тёзки с разными номерами - нет.
     @Test func sameNameWithoutConflictingNumbers() {
         let person = { (name: String, numbers: [String], records: Int) in
-            Person(name: name, numbers: numbers, records: (0..<records).map { "\($0)" }, last: Date(), seconds: 0, theirs: [], mine: [])
+            Person(name: name, numbers: numbers, records: (0..<records).map { "\($0)" }, last: Date(), seconds: 0)
         }
         let people = [person("Людмила", [], 1), person("Людмила Work", [], 2),
                       person("Нина", ["+79000000004"], 1), person("Нина Андреевна", ["+79000000017"], 4),
@@ -1202,9 +1200,7 @@ func liveEnhanceNotes() async throws {
         engine.voices.learn("Мама", [0, 1, 0], call: true)
         try engine.rename(r.id, voice: "голос 1", to: "Мама")
         #expect(engine.voices.all.first { $0.name == "Мама" }?.prints.count == 1)
-        try engine.update(r.id) { $0.promises = [Promise(id: "p", who: "Мама", what: "прислать текст", due: "", at: 0)] }
         try engine.rename(r.id, voice: "голос 1", to: "Людмила")
-        #expect(try store.get(r.id).promises?.first?.who == "Людмила", "дело, выписанное с прежним именем, переходит к новому")
         let book = Dictionary(uniqueKeysWithValues: engine.voices.all.map { ($0.name, $0) })
         #expect(book["Мама"]?.prints.isEmpty == true && book["Мама"]?.calls?.count == 1, "свои звонки у Мамы остались")
         #expect(book["Людмила"]?.prints.count == 1)

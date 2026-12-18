@@ -64,7 +64,7 @@ struct MainView: View {
         case Nav.live?:
             if model.call.rec.state != .idle { LiveRecordingView() } else { OverviewView() }
         case Nav.ask?: AskView()
-        case Nav.promises?: PromisesView()
+        case Nav.tasks?: TasksView()
         case Nav.people?: PeopleView()
         case Nav.week?: WeekView()
         case Nav.calendar?: CalendarView()
@@ -130,7 +130,7 @@ struct Sidebar: View {
                     // Метка выбора - последней: обёртка счётчика поверх неё прячет её от списка, и клик не срабатывает.
                     Label("Задачи", systemImage: "checklist").labelStyle(NavLabel())
                         .badge(model.dueCount)
-                        .tag(Nav.promises)
+                        .tag(Nav.tasks)
                     Label("Люди", systemImage: "person.2").labelStyle(NavLabel()).tag(Nav.people)
                     Label("Темы", systemImage: "folder").labelStyle(NavLabel()).tag(Nav.topics)
                     Label("Календарь", systemImage: "calendar").labelStyle(NavLabel()).tag(Nav.calendar)
@@ -602,7 +602,7 @@ enum Nav {
     static let overview = "@overview"
     static let live = "@live"
     static let ask = "@ask"
-    static let promises = "@promises"
+    static let tasks = "@tasks"
     static let people = "@people"
     static let week = "@week"
     static let calendar = "@calendar"

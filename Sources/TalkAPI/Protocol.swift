@@ -49,15 +49,19 @@ public struct RecordDetail: Codable, Sendable {
     public var record: Record
     public var view: Transcript
     public var replies: [Reply]
-    /// Где прозвучали пункты "Договорились", "Возможно, договорились" и "Не решили": текст пункта - секунда.
+    /// Где прозвучали пункты "Договорились" и "Возможно, договорились": текст пункта - секунда.
     public var summaryAt: [String: Double]
 
     public init(_ r: Record) {
-        let view = r.view
+        var view = r.view
+        view.summary = Summary.short(view.summary)
         let replies = Format.replies(view.segments)
-        let items = ["Договорились", Summary.maybeAgreed, "Не решили"].flatMap { Summary.section(view.summary, $0) }
+        let items = ["Договорились", Summary.maybeAgreed].flatMap { Summary.section(view.summary, $0) }
         let at = Summary.times(items, in: replies, of: view.segments)
-        record = r
+        var record = r
+        // Дела прежних версий остаются в файле записи, наружу не отдаются.
+        record.promises = nil
+        self.record = record
         self.view = view
         self.replies = replies
         summaryAt = Dictionary(zip(items, at).compactMap { i, t in t.map { (i, $0) } }, uniquingKeysWith: { a, _ in a })
@@ -236,13 +240,6 @@ public struct AskRequest: Codable, Sendable {
     }
 }
 
-public struct PromiseItem: Codable, Sendable {
-    public var record: String
-    public var title: String
-    public var date: Date
-    public var promise: Promise
-}
-
 public struct SwapRequest: Codable, Sendable {
     public var a: String
     public var b: String
@@ -312,38 +309,6 @@ public struct TextRequest: Codable, Sendable {
 
     public init(text: String) {
         self.text = text
-    }
-}
-
-public struct PromiseRequest: Codable, Sendable {
-    public var who: String
-    public var what: String
-    /// "yyyy-MM-dd" или пусто.
-    public var due: String?
-    public var at: Double?
-
-    public init(who: String, what: String, due: String? = nil, at: Double? = nil) {
-        self.who = who
-        self.what = what
-        self.due = due
-        self.at = at
-    }
-}
-
-/// Правка обещания: пропущенные поля не меняются; state - suggested, accepted, rejected.
-public struct PromisePatch: Codable, Sendable {
-    public var done: Bool?
-    public var state: String?
-    public var due: String?
-    public var what: String?
-    public var body: String?
-
-    public init(done: Bool? = nil, state: String? = nil, due: String? = nil, what: String? = nil, body: String? = nil) {
-        self.done = done
-        self.state = state
-        self.due = due
-        self.what = what
-        self.body = body
     }
 }
 
@@ -558,4 +523,4 @@ public struct UsageInfo: Codable, Sendable {
     public var people: Int
 }
 
-public let version = "0.7.0"
+public let version = "0.8.0"

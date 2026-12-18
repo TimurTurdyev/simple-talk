@@ -57,7 +57,7 @@ public enum Format: String, CaseIterable, Sendable, Codable {
 
     static func markdown(_ t: Transcript) -> String {
         var b = "# \(t.title)\n\n" + info(t).joined(separator: " · ") + "\n\n"
-        let summary = t.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let summary = Summary.short(t.summary).trimmingCharacters(in: .whitespacesAndNewlines)
         if !summary.isEmpty { b += summary + "\n\n---\n\n" }
         var marks = t.marks[...]
         for r in replies(t.segments) {

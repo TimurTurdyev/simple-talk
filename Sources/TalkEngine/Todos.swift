@@ -87,32 +87,3 @@ public final class TodoList: Sendable {
         }
     }
 }
-
-extension Promise {
-    /// День срока обещания: поставленный руками или от дня разговора, в котором его дали.
-    public func dueDate(said: Date) -> Date? {
-        if let dueOn { return Self.dayFormat.date(from: dueOn).map { Calendar.current.startOfDay(for: $0) } }
-        return due.isEmpty ? nil : DueDate.resolve(due, from: said)
-    }
-
-    /// Срок для подсказок помощнику и выгрузки: как прозвучал или поставленный день ("27 октября").
-    public var dueWords: String {
-        guard let dueOn else { return due }
-        return Self.dayFormat.date(from: dueOn).map(Self.wordsFormat.string) ?? ""
-    }
-
-    /// Обмен с телефоном: "yyyy-MM-dd" в поясе Мака.
-    public static let dayFormat: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
-    static let wordsFormat: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "d MMMM"
-        f.locale = Locale(identifier: "ru_RU")
-        return f
-    }()
-}

@@ -104,7 +104,7 @@ public final class Engine: Sendable {
     }
 
     /// На кого похожи неназванные голоса записи. Голос сам не подписывается: через разные каналы (телефон, Телемост,
-    /// микрофон) отпечатки различают людей слабо, и ошибка отдала бы чужому человеку запись, её дела и время.
+    /// микрофон) отпечатки различают людей слабо, и ошибка отдала бы чужому человеку запись и ее время.
     /// Каждое имя - одному голосу, тому, что похож сильнее; отвергнутое для голоса не предлагается.
     static func guesses(_ prints: [String: [Float]], _ names: [String: String], _ notThem: [String: [String]],
                         _ book: VoiceBook, meta: Meta?, stereo: Bool, contacts: [String: String] = [:], me: String = "") -> [String: Guess] {
@@ -164,7 +164,7 @@ public final class Engine: Sendable {
         return nil
     }
 
-    /// Имена двух голосов наоборот: меняет их местами вместе с делами, выжимкой и книгой голосов.
+    /// Имена двух голосов наоборот: меняет их местами вместе с выжимкой и книгой голосов.
     @discardableResult
     public func swapNames(_ id: String, _ a: String, _ b: String) throws -> Record {
         let before = try store.get(id)
@@ -175,10 +175,6 @@ public final class Engine: Sendable {
             r.recognized.removeAll { $0 == a || $0 == b }
             r.guesses[a] = nil
             r.guesses[b] = nil
-            for i in (r.promises ?? []).indices {
-                let who = r.promises![i].who
-                if who == na ?? a { r.promises![i].who = nb ?? a } else if who == nb ?? b { r.promises![i].who = na ?? b }
-            }
             if let na, let nb, let s = r.result?.summary {
                 r.result?.summary = s.replacingOccurrences(of: na, with: "\u{0}").replacingOccurrences(of: nb, with: na)
                     .replacingOccurrences(of: "\u{0}", with: nb)
@@ -233,9 +229,8 @@ public final class Engine: Sendable {
             r.recognized.removeAll { $0 == voice }
             r.guesses[voice] = nil
             r.guesses = r.guesses.filter { $0.value.name != n }
-            // Дела выписаны с прежним именем голоса: оно стоит в них текстом, а не меткой.
+            // Выжимка написана с прежним именем голоса: оно стоит в ней текстом, а не меткой.
             if let old, !old.isEmpty, old != n {
-                for i in (r.promises ?? []).indices where r.promises![i].who == old { r.promises![i].who = n.isEmpty ? voice : n }
                 if n.isEmpty == false, let s = r.result?.summary { r.result?.summary = s.replacingOccurrences(of: old, with: n) }
             }
         }
@@ -293,64 +288,12 @@ public final class Engine: Sendable {
         return r
     }
 
-    /// Отметка "сделано", решение, срок или текст обещания; у каждого поля своё время правки, и правка
-    /// с другого устройства, сделанная раньше, не перебивает более позднюю. due: "yyyy-MM-dd" или "" - без срока.
-    @discardableResult
-    public func setPromise(_ id: String, promise: String, done: Bool? = nil, state: String? = nil, due: String? = nil,
-                           what: String? = nil, body: String? = nil, at: Date = Date()) throws -> Record {
-        try update(id) { r in
-            guard let i = r.promises?.firstIndex(where: { $0.id == promise }), var p = r.promises?[i] else { return }
-            if let done, !(p.doneChanged.map { $0 > at } ?? false) {
-                p.done = done
-                p.doneChanged = at
-                // Отметили сделанным - значит, дело настоящее.
-                if done, (p.state ?? "suggested") == "suggested" {
-                    p.state = "accepted"
-                    p.stateChanged = at
-                }
-            }
-            // Позднее решение побеждает; при равном времени - отказ.
-            if let state, p.stateChanged.map({ $0 < at || ($0 == at && state == "rejected") }) ?? true {
-                p.state = state
-                p.stateChanged = at
-            }
-            // Прозвучавшая фраза срока после правки уже не верна.
-            if let due, !(p.dueChanged.map { $0 > at } ?? false) {
-                p.dueOn = due
-                p.due = ""
-                p.dueChanged = at
-            }
-            if let what, !what.isEmpty, !(p.whatChanged.map { $0 > at } ?? false) {
-                p.what = what
-                p.whatChanged = at
-            }
-            if let body, !(p.bodyChanged.map { $0 > at } ?? false) {
-                p.body = body
-                p.bodyChanged = at
-            }
-            r.promises?[i] = p
-        }
-    }
-
     /// Заметка к готовой записи; at - секунда разговора, если её писали, слушая запись.
     @discardableResult
     public func addNote(_ id: String, text: String, at: Double? = nil) throws -> Record {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return try update(id) { r in
             if !t.isEmpty { r.notes.append(Note(at: at, text: t)) }
-        }
-    }
-
-    /// Обещание, добавленное пользователем руками: сразу принятое.
-    @discardableResult
-    public func addPromise(_ id: String, who: String, what: String, due: String = "", at: Double = 0) throws -> Record {
-        let w = what.trimmingCharacters(in: .whitespacesAndNewlines)
-        return try update(id) { r in
-            guard !w.isEmpty else { return }
-            var p = Promise(id: "\(id)-m\(Int(Date().timeIntervalSince1970))", who: who, what: w, due: due, at: at)
-            p.state = "accepted"
-            p.stateChanged = Date()
-            r.promises = (r.promises ?? []) + [p]
         }
     }
 

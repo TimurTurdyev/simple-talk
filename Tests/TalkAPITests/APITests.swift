@@ -229,6 +229,28 @@ import TalkEngine
         }
         #expect(seen.last?.file == "a.ogg" && seen.last?.recording_ms == 2 && seen.last?.ended_ms == 9 && seen.last?.number == "+7999")
 
+        // Телефон 0.4.0 еще ходит за делами: ни ошибки на экране, ни 401, от которого он забыл бы сопряжение.
+        let wav = dir.appendingPathComponent("rec.m4a")
+        try Data(audio.reversed()).write(to: wav)
+        let rec = try engine.store.create(Call(files: [wav.path]), settings: Settings()).record
+        let legacy = RawJSON.array([.object(["id": .string("p1"), "who": .string("я"), "what": .string("прислать счет")])])
+        try engine.update(rec.id) { r in
+            r.status = .done
+            r.result = Transcript(duration: 5, summary: "## Коротко\nПро счет.\n## Пересказ\n- [0:01] Говорили.\n## Не решили\n- сроки")
+            r.promises = legacy
+        }
+        #expect(try await call(port, "GET", "/promises", token: token).0 == 404)
+        #expect(try await call(port, "POST", "/promises/\(rec.id)/p1", token: token, body: Data(#"{"done":true,"updated_ms":1}"#.utf8)).0 == 204)
+        #expect(try await call(port, "POST", "/records/\(rec.id)/review", token: token).0 == 204)
+        let (cardStatus, cardData, _) = try await call(port, "GET", "/records/\(rec.id)/phone", token: token)
+        let card = try #require(try JSONSerialization.jsonObject(with: cardData) as? [String: Any])
+        #expect(cardStatus == 200 && card["promises"] == nil && card["summary"] as? String == "## Коротко\nПро счет.")
+        #expect(try engine.store.get(rec.id).promises == legacy, "дела прежних версий в файле записи не тронуты")
+        let voice = try #require(try await engine.add([saved.path], settings: Settings()).first)
+        #expect(try await call(port, "POST", "/files/\(name)/meta", token: token, body: Data(#"{"task":"mac:\#(rec.id):p1"}"#.utf8)).0 == 204)
+        let kept = try engine.store.get(voice.id)
+        #expect(kept.task == nil && kept.trashed == nil, "голос к делу из разговора - обычная запись")
+
         #expect(try await call(port, "DELETE", "/pair", token: token).0 == 204)
         #expect(try await call(port, "GET", "/status", token: token).0 == 401, "после отвязки токен не действует")
     }
@@ -310,16 +332,5 @@ func livePull() async throws {
         #expect(try HTTPResponse.byteRange("bytes=50-500", size: 100) == 50..<100, "конец за файлом обрезается")
         #expect(throws: HTTPError.self) { try HTTPResponse.byteRange("bytes=100-", size: 100) }
         #expect(throws: HTTPError.self) { try HTTPResponse.byteRange("items=1-2", size: 100) }
-    }
-}
-
-@Suite struct PromiseEditDecodeTests {
-    /// Нет поля - не трогаем; "due_date": null - срок сняли.
-    @Test func nullDueDiffersFromAbsent() throws {
-        let decode = { (s: String) in try JSONDecoder().decode(PromiseEdit.self, from: Data(s.utf8)) }
-        #expect(try decode(#"{"done": true, "updated_ms": 1}"#).due == nil)
-        #expect(try decode(#"{"due_date": null, "updated_ms": 1}"#).due == "")
-        #expect(try decode(#"{"due_date": "2027-01-15", "what": " счёт ", "updated_ms": 1}"#).due == "2027-01-15")
-        #expect(try decode(#"{"what": " счёт ", "updated_ms": 1}"#).what == "счёт")
     }
 }

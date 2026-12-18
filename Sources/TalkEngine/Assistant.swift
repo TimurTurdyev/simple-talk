@@ -9,7 +9,7 @@ import os
 #endif
 import TalkCore
 
-/// Помощник по всем разговорам: индекс по смыслу, ответы на вопросы со ссылками, обещания из каждой записи.
+/// Помощник по всем разговорам: индекс по смыслу, ответы на вопросы со ссылками, выжимки.
 /// Модели работают в долгом сеансе воркера; разбор новых записей идёт фоном по одной.
 public actor Assistant {
     /// Ответ на вопрос и отрывки, на которые он ссылается (номера [n] в тексте - индексы sources с единицы).
@@ -49,7 +49,7 @@ public actor Assistant {
     private let model: @Sendable () -> String
     private let searchOnly: @Sendable () -> Bool
     private let autoSummary: @Sendable () -> Bool
-    /// Что сейчас идёт по записи по просьбе (кнопкой на Маке или с телефона): review, summary.
+    /// Что сейчас идёт по записи по просьбе (кнопкой на Маке или с телефона): summary.
     private var busy: [String: Set<String>] = [:]
     private var loaded: MeaningIndex?
     /// Индекс читается при первом обращении, уже не в главном потоке: на тысячах записей это заметное время.
@@ -87,22 +87,22 @@ public actor Assistant {
 
     public var enabled: Bool { !model().isEmpty || searchOnly() }
 
-    /// Есть модель текста: выжимка и проверка задач возможны.
+    /// Есть модель текста: выжимка возможна.
     public var writes: Bool { !model().isEmpty }
 
-    /// Идущие по записи долгие шаги: {"review": "running"}; nil - ничего не идёт.
+    /// Идущие по записи долгие шаги: {"summary": "running"}; nil - ничего не идёт.
     public func work(_ id: String) -> [String: String]? {
         guard let kinds = busy[id], !kinds.isEmpty else { return nil }
         return Dictionary(uniqueKeysWithValues: kinds.map { ($0, "running") })
     }
 
-    /// Просьба с телефона: review - внимательная проверка задач, summary - выжимка. Уже идущее не повторяется.
+    /// Просьба с телефона: summary - выжимка. Уже идущее не повторяется.
     public func request(_ kind: String, for id: String) -> Bool {
-        guard writes, ["review", "summary"].contains(kind) else { return false }
+        guard writes, kind == "summary" else { return false }
         guard busy[id]?.contains(kind) != true else { return true }
         Task {
             do {
-                if kind == "review" { try await recheck(id) } else { try await summarize(id) }
+                try await summarize(id)
             } catch {
                 Log.error("помощник: \(kind) \(id)", error)
             }
@@ -132,7 +132,7 @@ public actor Assistant {
         r.view.segments.reduce(0) { $0 + $1.text.split(separator: " ").count }
     }
 
-    /// Ставит в фоновый разбор все готовые записи, у которых нет индекса или обещаний.
+    /// Ставит в фоновый разбор все готовые записи, у которых нет индекса, выжимки или дописанных пометок.
     public func catchUp() {
         // Выжимки, выдуманные раньше на записях без речи, заменяются честной строкой.
         let cards = engine.store.cards()
@@ -140,12 +140,15 @@ public actor Assistant {
             _ = try? engine.update(r.id) { $0.result?.summary = Self.noSpeech }
         }
         let writes = !model().isEmpty, summaries = autoSummary()
-        for r in cards where r.done
-            && (index.entries[r.id]?.hash != r.textHash
-                || writes && r.task == nil && (r.promises == nil || (summaries || r.topic != nil) && r.summary.isEmpty
-                              || r.notes.contains { $0.at != nil && $0.enhanced == nil })) {
+        for r in cards where r.done && (index.entries[r.id]?.hash != r.textHash || Self.needsText(r, writes: writes, summaries: summaries)) {
             enqueue(r.id)
         }
+    }
+
+    /// Записи нужна работа модели текста: выжимка (если выжимки пишутся сами или запись в теме) или дописать пометки.
+    /// Голос заметки - не разговор, ему не нужно ни то, ни другое.
+    static func needsText(_ r: RecordCard, writes: Bool, summaries: Bool) -> Bool {
+        writes && r.task == nil && ((summaries || r.topic != nil) && r.summary.isEmpty || r.notes.contains { $0.at != nil && $0.enhanced == nil })
     }
 
     public func enqueue(_ id: String) {
@@ -189,7 +192,7 @@ public actor Assistant {
         await session.shutdown()
     }
 
-    /// Индекс и обещания для одной записи.
+    /// Индекс, выжимка и пометки для одной записи.
     public func digest(_ id: String) async throws {
         Self.log.info("разбираю \(id, privacy: .public)")
         let r = try engine.store.get(id)
@@ -199,10 +202,6 @@ public actor Assistant {
         }
         // Голос заметки - только в поиск.
         guard !model().isEmpty, r.task == nil else { return }
-        if r.promises == nil {
-            try await extractPromises(r)
-            if r.topic != nil { try await checkDone(id) }
-        }
         // Запись в теме важна: выжимка нужна странице темы и контексту следующих разговоров.
         if autoSummary() || r.topic != nil, (r.result?.summary ?? "").isEmpty {
             try await summarize(id)
@@ -250,130 +249,10 @@ public actor Assistant {
         index.remove(id)
     }
 
-    /// Выписывает обещания; отметки "сделано" у совпавших пунктов сохраняются.
-    public func extractPromises(_ r: Record) async throws {
-        let llm = model()
-        guard !llm.isEmpty else { throw TranscribeError.noLLM }
-        let found = try await findPromises(r.view.segments, record: r.id, llm: llm, context: engine.topicContext(r))
-        try engine.update(r.id) { rec in
-            let done = Set((rec.promises ?? []).filter(\.done).map(\.what))
-            rec.promises = found.map { p in
-                var p = p
-                p.done = done.contains(p.what)
-                return p
-            }
-        }
-    }
-
-    /// Обещания из реплик: окна текста, ответ модели на каждое, разбор и склейка повторов между окнами,
-    /// потом проверочный вопрос по каждому. context - что было раньше по теме записи, перед каждым окном.
-    public func findPromises(_ segs: [Seg], record: String, llm: String, context: String = "") async throws -> [Promise] {
-        var found: [Promise] = []
-        let speakers = Set(segs.map(\.speaker))
-        for window in Prompts.promises(segs) {
-            let text = try await ask(llm, Prompts.promisesSystem, context.isEmpty ? window : context + "\n\n" + window, 1200)
-            for var p in Prompts.parsePromises(text, record: record) where !found.contains(where: { Prompts.same($0, p) }) {
-                p.id = "\(record)-\(found.count)"
-                // "Кого ещё касается" - третий человек, а не участник разговора.
-                if let about = p.about, speakers.contains(where: { Glossary.sameName($0, about) }) || Glossary.key(about) == "я" { p.about = nil }
-                found.append(p)
-            }
-        }
-        var kept: [Promise] = []
-        for var p in found {
-            let answer = try await ask(llm, Prompts.verifySystem, Prompts.verifyAsk(segs, p), 60)
-            guard let verdict = Prompts.parseVerdict(answer), verdict.keep else { continue }
-            if !verdict.who.isEmpty { p.who = verdict.who }
-            p.id = "\(record)-\(kept.count)"
-            kept.append(p)
-        }
-        return kept
-    }
-
-    /// Тему записи поставили или сменили: проверить, не сказано ли в ней, что дела прошлых встреч темы сделаны,
-    /// и дописать выжимку, если её нет.
+    /// Тему записи поставили или сменили: дописать выжимку, если ее нет.
     public func topicChanged(_ id: String) {
         guard writes else { return }
-        Task {
-            do {
-                try await checkDone(id)
-            } catch {
-                Log.error("помощник: сделанное по теме \(id)", error)
-            }
-            enqueue(id)
-        }
-    }
-
-    /// Принятые несделанные дела прошлых встреч темы, о которых в этой записи сказано "сделано". Быстрый вопрос
-    /// по трём местам на дело; общая фраза, подошедшая к нескольким делам, отбрасывается; остальное перепроверяется
-    /// с размышлением - без этого шага на замере ложных было вдвое больше верных. Дело не закрывается, у него
-    /// появляется подсказка.
-    public func checkDone(_ id: String) async throws {
-        let llm = model()
-        guard !llm.isEmpty else { throw TranscribeError.noLLM }
-        let r = try engine.store.get(id)
-        guard let topic = r.topic, r.status == .done, begin("topic", id) else { return }
-        defer { end("topic", id) }
-        let segs = r.view.segments, replies = Format.replies(segs)
-        let open = engine.store.cards().filter { $0.topic == topic && $0.id != id && $0.done && $0.recorded < r.recorded }
-            .flatMap { c in
-                (c.promises ?? []).filter { p in
-                    p.state == "accepted" && !p.done && p.doneHint.map { $0.record != id && !$0.open } ?? true
-                }.map { (record: c.id, promise: $0) }
-            }
-        var said: [(record: String, promise: Promise, at: Double, quote: String)] = []
-        for (record, p) in open {
-            for at in Prompts.doneSpots(replies, p) {
-                guard let v = Prompts.parseDone(try await ask(llm, Prompts.doneSystem, Prompts.doneAsk(segs, at: at, p), 120)), v.done else { continue }
-                said.append((record, p, at, v.quote))
-                break
-            }
-        }
-        let general = Prompts.generalQuotes(said.map { ($0.record + "/" + $0.promise.id, $0.quote) })
-        var hints: [String: [String: DoneHint]] = [:]
-        for (i, s) in said.enumerated() where !general.contains(i) {
-            let answer = try await ask(llm, Prompts.doneSystem, Prompts.doneAsk(segs, at: s.at, s.promise), 1500, think: true)
-            guard Prompts.parseDone(answer)?.done == true else { continue }
-            hints[s.record, default: [:]][s.promise.id] = DoneHint(record: id, at: s.at, quote: s.quote)
-        }
-        for (record, found) in hints {
-            try engine.update(record) { rec in
-                rec.promises = rec.promises?.map { p in
-                    var p = p
-                    if let h = found[p.id], !p.done { p.doneHint = h }
-                    return p
-                }
-            }
-        }
-    }
-
-    /// Внимательная проверка по кнопке: каждое ещё не решённое предложение модель перечитывает с размышлениями
-    /// и вопросом про показ на экране. Отклонённые не убираются, а помечаются сомнительными: вместе с лишними
-    /// проверка отсекает и почти половину настоящих дел. Решения пользователя не трогаются.
-    public func recheck(_ id: String, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
-        let llm = model()
-        guard !llm.isEmpty else { throw TranscribeError.noLLM }
-        guard begin("review", id) else { return }
-        defer { end("review", id) }
-        let r = try engine.store.get(id)
-        let segs = r.view.segments
-        let todo = (r.promises ?? []).filter(\.suggested)
-        var verdicts: [String: String?] = [:]
-        for (n, p) in todo.enumerated() {
-            progress?(n, todo.count)
-            let answer = try await ask(llm, Prompts.verifySystem + Prompts.verifyScreen, Prompts.verifyAsk(segs, p), 1500, think: true)
-            guard let v = Prompts.parseVerdict(answer) else { continue }
-            verdicts[p.id] = v.keep ? (v.who.isEmpty ? p.who : v.who) : nil
-        }
-        try engine.update(id) { rec in
-            rec.promises = (rec.promises ?? []).map { p in
-                guard p.suggested, let v = verdicts[p.id] else { return p }
-                var p = p
-                p.doubt = v == nil
-                if let who = v { p.who = who }
-                return p
-            }
-        }
+        enqueue(id)
     }
 
     /// Выжимка по репликам; числа, которых в разговоре не было, убираются.
@@ -410,15 +289,13 @@ public actor Assistant {
         return f
     }()
 
-    /// Подготовка к разговору с человеком: последние разговоры с ним, открытые обещания и свои задачи о нём.
-    /// Пересчитывается, только если появились новые разговоры или обещания.
+    /// Подготовка к разговору с человеком: последние разговоры с ним и свои задачи о нем.
+    /// Пересчитывается, только если появились новые разговоры или задачи.
     public func brief(_ person: Person, fresh: Bool = false) async throws -> Note {
         let llm = model()
         guard !llm.isEmpty else { throw TranscribeError.noLLM }
         let recent = person.records.prefix(5).compactMap { engine.store.card($0) }
-        let open = (person.mine + person.theirs).filter { !$0.promise.done }
-            .map { ref in "\(ref.promise.who.isEmpty ? "?" : ref.promise.who): \(ref.promise.what)" + (ref.promise.dueWords.isEmpty ? "" : " (\(ref.promise.dueWords))") }
-            + engine.todos.live.filter { t in !t.done && t.person?.same(Todo.Person(name: person.name, numbers: person.numbers)) == true }
+        let open = engine.todos.live.filter { t in !t.done && t.person?.same(Todo.Person(name: person.name, numbers: person.numbers)) == true }
             .map { t in "я: \(t.heading)" + (t.dueDate.map { " (\(Self.dayWords.string(from: $0)))" } ?? "") }
         let mine = recent.flatMap { r in r.notes.map { "\($0.text) (пометка к \(r.title))" } }
         let key = Self.key(recent.map(\.id) + open + mine)
@@ -432,27 +309,21 @@ public actor Assistant {
         return note
     }
 
-    /// Итог недели, которая заканчивается в end: выжимки разговоров за 7 дней и открытые обещания.
+    /// Итог недели, которая заканчивается в end: выжимки разговоров за 7 дней.
     public func week(ending end: Date = Date(), fresh: Bool = false) async throws -> Note {
         let llm = model()
         guard !llm.isEmpty else { throw TranscribeError.noLLM }
         let start = end.addingTimeInterval(-7 * 86400)
         let cards = engine.store.cards().filter { $0.task == nil }
         let recs = cards.filter { $0.done && $0.recorded >= start && $0.recorded <= end }
-        // Только принятые пользователем: непроверенные предложения в "Что висит" - в основном шум.
-        let open = cards.flatMap { r in (r.promises ?? []).filter { $0.state == "accepted" && !$0.done }.map { (r, $0) } }
-            .map { r, p in
-                let who = p.who.isEmpty ? "?" : Voices.speaker(p.who, r.names)
-                return "\(who): \(p.what)" + (p.dueWords.isEmpty ? "" : " (\(p.dueWords))") + " - \(engine.spokenTitle(r))"
-            }
-        let key = Self.key(recs.map(\.id) + open)
+        let key = Self.key(recs.map(\.id))
         let file = notes("weeks").appendingPathComponent("last.json")
         if !fresh, let n = Self.load(file), n.key == key { return n }
         guard !recs.isEmpty else {
             return Note(key: key, text: "За неделю разговоров не было.", at: Date())
         }
         let items = try await summaries(recs)
-        let text = try await ask(llm, Prompts.weekSystem, Prompts.digest(items, open: open), 900)
+        let text = try await ask(llm, Prompts.weekSystem, Prompts.digest(items), 900)
         let note = Note(key: key, text: text, at: Date())
         try JSONEncoder.iso.encode(note).save(to: file)
         return note
@@ -522,7 +393,7 @@ public actor Assistant {
         return Answer(question: question, text: text, sources: sources, cited: Prompts.citations(text).filter { $0 >= 1 && $0 <= sources.count })
     }
 
-    /// Где в записи говорили про тему: отрывки по смыслу, затем модель называет место и дело, если оно там есть.
+    /// Где в записи говорили про тему: отрывки по смыслу, затем модель называет место.
     /// Пока запись не в индексе, модель читает расшифровку окнами.
     public func find(_ id: String, about topic: String) async throws -> [Found] {
         let llm = model()
@@ -535,7 +406,7 @@ public actor Assistant {
                 texts = [sources.map { "с \(Format.clock($0.passage.start)):\n\($0.passage.text)" }.joined(separator: "\n\n")]
             }
         }
-        if texts.isEmpty { texts = Prompts.promises(r.view.segments) }
+        if texts.isEmpty { texts = Prompts.windows(r.view.segments) }
         var out: [Found] = []
         for t in texts {
             out += Prompts.parseFound(try await ask(llm, Prompts.findSystem, t + "\n\nТема: \(topic)", 500))

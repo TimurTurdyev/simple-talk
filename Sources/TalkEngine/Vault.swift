@@ -7,6 +7,8 @@ import TalkCore
 public struct Vault: Sendable {
     public let folder: URL
     static let stateFile = ".simple-talk.json"
+    /// Меняется вместе с видом страницы разговора: старые страницы пересобираются один раз.
+    static let pageFormat = "2"
 
     public init(folder: URL) {
         self.folder = folder
@@ -46,23 +48,10 @@ public struct Vault: Sendable {
         b += "\(Format.dateTime(r.recorded)) · \(Format.clock(v.duration))"
         b += who.isEmpty ? "\n\n" : " · " + who.map { "[[\($0)]]" }.joined(separator: ", ") + "\n\n"
 
-        let summary = v.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let summary = Summary.short(v.summary).trimmingCharacters(in: .whitespacesAndNewlines)
         if !summary.isEmpty {
             // Заголовки выжимки на уровень ниже, чтобы не спорить с заголовком страницы.
             b += "## Выжимка\n\n" + summary.replacingOccurrences(of: "\n## ", with: "\n### ").replacingOccurrences(of: "^## ", with: "### ", options: .regularExpression) + "\n\n"
-        }
-        if let promises = r.promises, !promises.isEmpty {
-            b += "## Обещания\n\n"
-            for p in promises {
-                let name = Voices.speaker(p.who, r.names)
-                let whoP = p.who.isEmpty ? "" : (People.isSelf(name, selfName: selfName) ? "Я" : name) + ": "
-                var line = "- [\(p.done ? "x" : " ")] \(whoP)\(p.what)"
-                if !p.dueWords.isEmpty { line += " (\(p.dueWords))" }
-                // Формат поля срока понимают плагины Tasks и Dataview.
-                if let d = p.dueDate(said: r.recorded) { line += " [due:: \(day(d))]" }
-                b += line + " - \(Format.clock(p.at))\n"
-            }
-            b += "\n"
         }
         if !r.notes.isEmpty {
             b += "## Заметки\n\n"
@@ -86,15 +75,6 @@ public struct Vault: Sendable {
         b += "\n\n"
         if !notes.isEmpty {
             b += "## Заметки\n\n" + notes.map { "- [\($0.done ? "x" : " ")] \($0.heading)" + ($0.dueOn.map { " (\($0))" } ?? "") + "\n" }.joined() + "\n"
-        }
-        let open = (p.mine + p.theirs).filter { !$0.promise.done }
-        if !open.isEmpty {
-            b += "## Открытые обещания\n\n"
-            for ref in open {
-                guard let r = records[ref.record] else { continue }
-                b += "- [ ] \(ref.promise.what)" + (ref.promise.dueWords.isEmpty ? "" : " (\(ref.promise.dueWords))") + " - [[\(page(r))]]\n"
-            }
-            b += "\n"
         }
         b += "## Разговоры\n\n"
         for id in p.records {
@@ -139,7 +119,7 @@ public struct Vault: Sendable {
         }
         try put("Simple Talk.md", "") { Self.index(done, people: people) }
         for r in done {
-            try put("Разговоры/\(Self.page(r)).md", (stamp(r.id) ?? "") + "|" + selfName) { load(r.id).map { Self.markdown($0, selfName: selfName) } }
+            try put("Разговоры/\(Self.page(r)).md", (stamp(r.id) ?? "") + "|" + selfName + "|" + Self.pageFormat) { load(r.id).map { Self.markdown($0, selfName: selfName) } }
         }
         for p in people {
             try put("Люди/\(Self.safe(p.name)).md", "") { Self.personMarkdown(p, records: byID, notes: todos.filter { $0.person?.same(Todo.Person(name: p.name, numbers: p.numbers)) == true }) }

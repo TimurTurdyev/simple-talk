@@ -237,15 +237,6 @@ public struct API: Sendable {
             let body = try decode(TextRequest.self, req)
             return try json(RecordDetail(engine.signMark(id, at: t, text: body.text)))
         }
-        if let id = m("POST", "records/:id/promises") {
-            let body = try decode(PromiseRequest.self, req)
-            return try json(RecordDetail(engine.addPromise(id, who: body.who, what: body.what, due: body.due ?? "", at: body.at ?? 0)))
-        }
-        if let p = m.params("PATCH", "records/:id/promises/:promise") {
-            let (id, promise) = (p[0], p[1])
-            let b = try decode(PromisePatch.self, req)
-            return try json(RecordDetail(engine.setPromise(id, promise: promise, done: b.done, state: b.state, due: b.due, what: b.what, body: b.body)))
-        }
         if m("GET", "settings") {
             guard let options else { throw HTTPError(404, "на Маке настройки - в приложении") }
             return try json(options.current)
@@ -479,13 +470,6 @@ public struct API: Sendable {
             guard let assistant, await assistant.enabled else { throw HTTPError(503, "помощник выключен: включите его в настройках приложения") }
             let body = try decode(AskRequest.self, req)
             return try json(await assistant.ask(body.question))
-        }
-        if m("GET", "promises") {
-            let open = req.query["open"] == "1"
-            let list = engine.store.cards().flatMap { r in
-                (r.promises ?? []).filter { !open || !$0.done }.map { PromiseItem(record: r.id, title: r.title, date: r.recorded, promise: $0) }
-            }
-            return try json(list)
         }
         if m("GET", "events") {
             return events()

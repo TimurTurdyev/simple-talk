@@ -64,13 +64,12 @@ struct PeopleView: View {
     }
 }
 
-/// Карточка человека: цвет, имя, сколько говорили и открытые обещания.
+/// Карточка человека: цвет, имя, сколько и когда говорили.
 struct PersonRow: View {
     let person: Person
     @State private var hover = false
 
     var body: some View {
-        let open = (person.mine + person.theirs).filter(\.promise.open).count
         HStack(spacing: 12) {
             Text(initials).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 40, height: 40)
@@ -83,12 +82,6 @@ struct PersonRow: View {
                 Text("последний \(Theme.day(person.last))").font(.caption).foregroundStyle(.tertiary)
             }
             Spacer(minLength: 4)
-            if open > 0 {
-                Label("\(open)", systemImage: "checklist").font(.callout.weight(.medium)).foregroundStyle(Theme.voices[3])
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Theme.voices[3].opacity(0.12), in: .capsule)
-                    .help("Открытые обещания в разговорах с этим человеком")
-            }
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(12)
@@ -104,7 +97,7 @@ struct PersonRow: View {
     }
 }
 
-/// Страница человека: подготовка к разговору, обещания в обе стороны, все разговоры.
+/// Страница человека: подготовка к разговору, заметки, все разговоры.
 struct PersonView: View {
     @Environment(AppModel.self) private var model
     let name: String
@@ -155,7 +148,6 @@ struct PersonView: View {
                 TalkBalance(person: p)
                 prep(p)
                 notes(p)
-                promises(p)
                 talks(p)
             }
             .task(id: p.name) {
@@ -230,40 +222,18 @@ struct PersonView: View {
     private func notes(_ p: Person) -> some View {
         let me = Todo.Person(name: p.name, numbers: p.numbers)
         let list = model.todos.filter { $0.person?.same(me) == true }
-        let open = TaskRow.grouped(list.filter { !$0.done }.map(TaskRow.own)).flatMap(\.rows)
+        let open = Todo.grouped(list.filter { !$0.done }).flatMap(\.rows)
         let done = list.filter(\.done)
         return VStack(alignment: .leading, spacing: 4) {
             SectionTitle("Заметки", count: open.isEmpty ? nil : open.count)
             TaskInput(placeholder: "Записать: вернуть дрель, спросить про отпуск в пятницу", person: p)
-            ForEach(open) { TaskLine(row: $0) }
+            ForEach(open) { TodoRow(todo: $0) }
             if !done.isEmpty {
                 DisclosureGroup("Сделано (\(done.count))") {
                     ForEach(done) { TodoRow(todo: $0) }
                 }
                 .foregroundStyle(.secondary)
                 .padding(.top, 4)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func promises(_ p: Person) -> some View {
-        // Отклонённые и сомнительные здесь не нужны: они видны в своей записи. "Обещал" не годится: имя бывает женским.
-        let visible = { (refs: [Person.Ref]) in refs.filter(\.promise.shown) }
-        let groups = [("Вы обещали", visible(p.mine)), ("\(p.name.hasPrefix("+") ? "Собеседник" : p.name): обещания", visible(p.theirs))]
-        ForEach(groups, id: \.0) { title, refs in
-            if !refs.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    SectionTitle(title, count: refs.filter { !$0.promise.done }.count).padding(.bottom, 2)
-                    // Открытые сверху; сделанных за годы набираются сотни, здесь хватит последних.
-                    let sorted = refs.filter { !$0.promise.done } + refs.filter(\.promise.done)
-                    ForEach(sorted.prefix(20), id: \.promise.id) { ref in
-                        if let r = model.record(ref.record) { PromiseRow(record: r, promise: ref.promise) }
-                    }
-                    if sorted.count > 20 {
-                        Button("Остальные \(sorted.count - 20) - в Задачах") { model.selection = Nav.promises }.buttonStyle(.link).padding(.top, 6)
-                    }
-                }
             }
         }
     }
@@ -287,7 +257,7 @@ struct PersonView: View {
                     }
                     .buttonStyle(.plain)
                     if !r.summary.isEmpty {
-                        Text(Notify.plain(r.summary).split(separator: "\n").first.map(String.init) ?? "")
+                        Text(Notify.plain(Summary.short(r.summary)).split(separator: "\n").first.map(String.init) ?? "")
                             .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                             .padding(.leading, 158).padding(.bottom, 8)
                     }
@@ -308,8 +278,6 @@ struct WeekView: View {
         let recs = model.records.filter { $0.status == .done && $0.recorded >= start }
         let seconds = recs.reduce(0) { $0 + ($1.duration ?? 0) }
         let people = Set(recs.flatMap { $0.names.values }.filter { !People.isSelf($0, selfName: model.engine.me.value) }).count
-        // Дела недели без отклонённых и сомнительных; ещё не разобранные отдельно - их видно в "Разобрать".
-        let promises = recs.flatMap { $0.promises ?? [] }.filter(\.shown)
         Page("Итоги недели", subtitle: "\(Theme.day(start)) - \(Theme.day(Date()))", width: 860) {
             Button(model.helper.week == nil ? "Подвести итог" : "Пересчитать") { model.helper.makeWeek(fresh: true) }
                 .controlSize(.large)
@@ -319,10 +287,8 @@ struct WeekView: View {
                 StatTile(value: "\(recs.count)", label: plural(recs.count, "разговор", "разговора", "разговоров"))
                 StatTile(value: spoken(seconds), label: "вместе")
                 StatTile(value: "\(people)", label: plural(people, "собеседник", "собеседника", "собеседников"))
-                StatTile(value: "\(promises.count)", label: plural(promises.count, "дело из разговоров", "дела из разговоров", "дел из разговоров"))
             }
             WeekDays(records: recs, start: start)
-            DecisionBlock()
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle("Что было")
                 if model.helper.weekBusy {

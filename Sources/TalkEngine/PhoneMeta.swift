@@ -68,7 +68,7 @@ public struct PhoneMeta: Codable, Sendable, Equatable {
     }
 }
 
-/// Что Мак знает о записи для карточки звонка на телефоне: выжимка, заметки с дописанным, обещания со сроками.
+/// Что Мак знает о записи для карточки звонка на телефоне: выжимка и заметки с дописанным.
 public struct PhoneCard: Codable, Sendable, Equatable {
     public struct Note: Codable, Sendable, Equatable {
         public var id: String
@@ -80,51 +80,11 @@ public struct PhoneCard: Codable, Sendable, Equatable {
         public var enhanced: String?
     }
 
-    public struct Promise: Codable, Sendable, Equatable {
-        public var id: String
-        /// "я" или имя голоса; метка вроде "голос 2", если голос не назван.
-        public var who: String
-        public var what: String
-        public var due: String
-        public var due_date: String?
-        public var done: Bool
-        public var at_ms: Int
-        /// Когда меняли отметку "сделано"; nil - не меняли.
-        public var updated_ms: Int?
-        /// Кого ещё касается: "передам Паше", "уточню у Гены".
-        public var about: String?
-        /// Пункты списка: что купить, взять, привезти.
-        public var items: [String]?
-        /// Чьё дело: mine - моё, theirs - мне обещали, others - между другими.
-        public var dir: String
-        /// suggested, accepted или rejected.
-        public var state: String
-        /// Тема задачи, если её перенесли из темы записи; пока всегда nil.
-        public var topic: String? = nil
-        /// true - внимательная проверка сомневается, что это дело: показывать свёрнутым.
-        public var doubt: Bool? = nil
-        /// В более поздней записи темы сказано, что это сделано: предложить отметить; nil - нет или пользователь отказался.
-        public var done_hint: DoneHint? = nil
-        /// Фраза разговора, где это прозвучало: реплика рядом с at_ms с самыми общими словами; nil - не нашлась.
-        public var quote: String? = nil
-        public var quote_at_ms: Int? = nil
-        public var quote_who: String? = nil
-        /// Свой текст под делом, дописанный руками.
-        public var body: String? = nil
-
-        public struct DoneHint: Codable, Sendable, Equatable {
-            public var record: String
-            public var at_ms: Int
-            public var quote: String
-        }
-    }
-
     public var status: String
     public var title: String
     public var contact: String?
     public var summary: String
     public var notes: [Note]
-    public var promises: [Promise]
     /// id удалённых на Маке флажков и заметок: телефон прячет их у себя.
     public var deleted: [String]
 
@@ -134,7 +94,7 @@ public struct PhoneCard: Codable, Sendable, Equatable {
         status = r.status.rawValue
         title = r.title
         self.contact = contact
-        summary = Voices.named(r.result?.summary ?? "", r.names)
+        summary = Summary.short(Voices.named(r.result?.summary ?? "", r.names))
         notes = r.notes.map {
             Note(id: $0.id, at_ms: $0.at.map(ms), text: $0.text, kind: "note", created_ms: msDate($0.created),
                  updated_ms: msDate($0.changed), enhanced: $0.enhanced)
@@ -143,29 +103,6 @@ public struct PhoneCard: Codable, Sendable, Equatable {
                  updated_ms: msDate(r.recorded), enhanced: nil)
         }
         deleted = r.deletedNotes
-        let replies = (r.promises ?? []).isEmpty ? [] : Format.replies(r.view.segments)
-        let speaker = { (label: String) in
-            let name = Voices.speaker(label, r.names)
-            return People.isSelf(name, selfName: selfName) ? "я" : name
-        }
-        promises = (r.promises ?? []).map { p in
-            let who = speaker(p.who)
-            // В звонке на двоих чужое обещание - мне; на встрече - между другими, а неподписанный голос может быть и пользователем.
-            let unnamed = who.range(of: #"^голос \d+$"#, options: [.regularExpression, .caseInsensitive]) != nil
-            let dir = who == "я" ? "mine" : r.meta?.isCall == true ? "theirs" : unnamed ? "unknown" : "others"
-            var out = Promise(id: p.id, who: who, what: p.what.prefix(1).uppercased() + p.what.dropFirst(), due: p.due,
-                              due_date: p.dueDate(said: r.recorded).map(TalkCore.Promise.dayFormat.string), done: p.done, at_ms: ms(p.at),
-                              updated_ms: [p.doneChanged, p.stateChanged, p.dueChanged, p.whatChanged, p.bodyChanged].compactMap { $0 }.max().map(msDate),
-                              about: p.about, items: p.items, dir: dir, state: p.state ?? "suggested", doubt: p.doubt == true ? true : nil,
-                              done_hint: p.doneHint.flatMap { h in h.open && !p.done ? .init(record: h.record, at_ms: ms(h.at), quote: h.quote) : nil })
-            out.body = p.body.flatMap { $0.isEmpty ? nil : $0 }
-            if let q = Prompts.evidence(replies, for: p) {
-                out.quote = q.text
-                out.quote_at_ms = ms(q.at)
-                out.quote_who = speaker(q.speaker)
-            }
-            return out
-        }
     }
 }
 
@@ -202,16 +139,14 @@ extension Engine {
         }
         let defaultTitle = Call(files: r.files, meta: r.meta).title
         _ = try? update(r.id) { rec in
-            // Метка могла прийти к уже разобранной записи: выписанное и выжимка заметке не нужны.
-            // Голос к делу из разговора ("mac:<запись>:<дело>") - обычная запись.
+            // Метка могла прийти к уже разобранной записи: выжимка заметке не нужна.
+            // Голос к делу из разговора ("mac:<запись>:<дело>") от старого телефона - обычная запись.
             let task = meta.task.flatMap { $0.isEmpty || $0.hasPrefix("mac:") ? nil : $0 }
             if let task, rec.task != task {
                 rec.task = task
-                rec.promises = []
                 rec.result?.summary = ""
             } else if task == nil, rec.task?.hasPrefix("mac:") == true {
                 rec.task = nil
-                rec.promises = nil
             }
             // У звонка мессенджера номера нет: собеседник - имя, которое прислал телефон.
             if let number = rec.meta?.number {

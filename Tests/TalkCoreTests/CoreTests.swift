@@ -211,70 +211,40 @@ import Testing
         #expect(Prompts.citations("В записях этого нет").isEmpty)
     }
 
-    @Test func promisesFromChattyAnswer() {
-        let answer = """
-        Вот что нашёл:
-        ```json
-        [{"who": "я", "what": "прислать счёт", "when": "до пятницы", "time": "12:30"},
-         {"who": "Глеб", "what": "", "when": ""},
-         {"who": "Глеб", "what": "перезвонить", "time": "1:02:03"},
-         {"who": "Глеб", "what": "сделать", "time": "1:03:00"},
-         {"who": "я", "what": "купить на рынке", "items": ["Яйца", " Хлеб "], "time": "1:04:00"},
-         {"who": "голос 2", "what": "сделать так, чтобы дата не уходила из калькулятора", "time": "51:23"},
-         {"who": "Голос 2", "what": "поправить, чтобы дата не уходила из калькулятора", "time": "51:25"}]
-        ```
+    /// Показывается только "Коротко" и договоренности; текст без разделов выжимки - как есть.
+    @Test func shortSummaryKeepsShownSections() {
+        let full = """
+        Вступление без заголовка.
+        ## Коротко
+        Про макет.
+        ## Пересказ
+        - [0:10] Обсудили сроки.
+        ## Договорились
+        - макет к пятнице
+        ## Решили не делать
+        - анимацию
+        ## Возможно, договорились
+        - счет выставит Аркадий
+        ## Не решили
+        - сроки печати
+        ## Цифры
+        - 40 тысяч
+        ## Свое
+        - что-то
         """
-        let p = Prompts.parsePromises(answer, record: "r1")
-        #expect(p.count == 4, "пустое и расплывчатое выкинуто, одно дело дважды - один раз")
-        #expect(p[2].items == ["Яйца", "Хлеб"] && p[2].full == "купить на рынке: Яйца, Хлеб")
-        #expect(p[0] == Promise(id: "r1-0", who: "я", what: "прислать счёт", due: "до пятницы", at: 750))
-        #expect(p[1].at == 3723 && p[1].due == "")
-        #expect(Prompts.parsePromises("обещаний нет", record: "r1").isEmpty)
-    }
-
-    @Test func verdictKeepsOnlyClearYes() {
-        let yes = Prompts.parseVerdict("Ответ:\n```json\n{\"commitment\": \"Да\", \"who\": \" голос 2 \"}\n```")
-        #expect(yes?.keep == true && yes?.who == "голос 2")
-        #expect(Prompts.parseVerdict("{\"commitment\": \"нет\", \"who\": \"я\"}")?.keep == false)
-        #expect(Prompts.parseVerdict("{\"commitment\": \"да\"}")?.who == "", "исполнитель остаётся прежним")
-        #expect(Prompts.parseVerdict("да, это дело") == nil, "без JSON задачу не оставляем")
-    }
-
-    /// Места для вопроса "сделано ли": редкое общее слово важнее частого, места не жмутся друг к другу.
-    @Test func doneSpotsAndGeneralQuotes() {
-        let segs = [
-            Seg(start: 0, end: 5, speaker: "голос 1", text: "По гарантии смотрим экран гарантии."),
-            Seg(start: 10, end: 15, speaker: "голос 2", text: "Мониторинг статусов в старом проде уже работает."),
-            Seg(start: 20, end: 25, speaker: "голос 1", text: "Статусов там много, гарантии тоже."),
-            Seg(start: 100, end: 105, speaker: "голос 2", text: "Гарантия по статусам потом."),
-            Seg(start: 130, end: 135, speaker: "голос 1", text: "Про гарантию всё."),
-        ]
-        let p = Promise(id: "a-0", who: "я", what: "сделать мониторинг статусов гарантии в старом проде")
-        #expect(Prompts.doneSpots(Format.replies(segs), p) == [10, 100], "20 с - ближе 45 к первому месту")
-        let general = Prompts.generalQuotes([("a", "можно считать, что готово"), ("b", "В принципе можно считать, что готово"),
-                                             ("c", "мониторинг уже работает"), ("a", "можно считать готово")])
-        #expect(general == [0, 1, 3], "одна фраза на два дела - общая")
-        #expect(Prompts.parseDone("{\"done\": \"Да\", \"quote\": \" уже работает \"}")! == (true, "уже работает"))
-    }
-
-    /// Фраза для разбора: предложение с общими словами дела, даже если место указывает на соседнее "да".
-    @Test func evidenceFindsTheSentence() {
-        let segs = [
-            Seg(start: 0, end: 6, speaker: "я", text: "Привет. Слушай, скинь мне карту склада, пожалуйста. А то не найду."),
-            Seg(start: 7, end: 8, speaker: "собеседник", text: "Да, скину."),
-            Seg(start: 60, end: 64, speaker: "я", text: "Карту склада в другой раз посмотрим."),
-        ]
-        let p = Promise(id: "a-0", who: "собеседник", what: "скинуть карту склада", at: 7)
-        let e = Prompts.evidence(Format.replies(segs), for: p)
-        #expect(e?.text == "Слушай, скинь мне карту склада, пожалуйста." && e?.speaker == "я" && e?.at == 0)
-        #expect(Prompts.evidence(Format.replies(segs), for: Promise(id: "a-1", who: "я", what: "купить", at: 300)) == nil)
-        // Разные основы одного глагола: фраза с ним важнее реплики, ближайшей к месту.
-        let call = [
-            Seg(start: 56, end: 58, speaker: "собеседник", text: "Да-да-да-да-да, вообще отлично."),
-            Seg(start: 64, end: 66, speaker: "я", text: "Да, ты корректируй, если что."),
-        ]
-        let fix = Prompts.evidence(Format.replies(call), for: Promise(id: "b-1", who: "собеседник", what: "корректировать", at: 56))
-        #expect(fix?.text == "Да, ты корректируй, если что.")
+        #expect(Summary.short(full) == """
+        Вступление без заголовка.
+        ## Коротко
+        Про макет.
+        ## Договорились
+        - макет к пятнице
+        ## Возможно, договорились
+        - счет выставит Аркадий
+        """)
+        #expect(Summary.short("# коротко\nПро вывоз.\n### ЦИФРЫ\n- 12") == "# коротко\nПро вывоз.", "заголовок любого уровня и регистра")
+        let plain = "Просто заметка.\n## Мои мысли\n- раз\n"
+        #expect(Summary.short(plain) == plain)
+        #expect(Summary.short("") == "")
     }
 }
 
