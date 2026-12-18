@@ -32,8 +32,8 @@ public enum Prompts {
         var out: [String] = []
         var section: [String] = []
         func filler(_ item: String) -> Bool {
-            let l = item.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-            return l == "нет" || l.hasPrefix("ничего") || l.hasPrefix("нет нерешен") || l.hasPrefix("нет нерешён") || l.hasPrefix("нет открыт")
+            let l = item.lowercased().replacingOccurrences(of: "ё", with: "е").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            return ["нет", "ничего", "ничего конкретного", "нет нерешенных вопросов", "нет открытых вопросов", "нет открытых задач"].contains(l)
         }
         func flush() {
             let body = section.dropFirst().map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-•*. ").union(.whitespaces)) }
