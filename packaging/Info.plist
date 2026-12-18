@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.timurturdyev.SimpleTalk</string>
+	<key>CFBundleName</key>
+	<string>SimpleTalk</string>
+	<key>CFBundleDisplayName</key>
+	<string>Simple Talk</string>
+	<key>CFBundleExecutable</key>
+	<string>SimpleTalk</string>
+	<key>ATSApplicationFontsPath</key>
+	<string>Fonts</string>
+	<key>NSAccentColorName</key>
+	<string>AccentColor</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ru</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Микрофон нужен, чтобы записать вашу сторону созвона. Запись остаётся на этом Маке.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Чтобы добавить обещание из разговора в Напоминания.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Чтобы перед встречей напомнить, о чём вы говорили с её участниками в прошлый раз.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.timurturdyev.SimpleTalk</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>simple-talk</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Запись разговора</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.audio</string>
+				<string>public.movie</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Тимур Турдыев. Apache-2.0.</string>
+</dict>
+</plist>

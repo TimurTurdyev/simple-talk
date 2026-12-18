@@ -1,0 +1,14 @@
+*.f32
+.venv/
+__pycache__/
+.build/
+/build/
+.swiftpm/
+
+# Исходник SQLite качает scripts/sqlite.ps1 перед сборкой на Windows.
+/Sources/CSQLite/sqlite3.c
+/Sources/CSQLite/include/sqlite3.h
+# Заголовки ONNX Runtime кладёт scripts/onnxruntime.sh; свои - только COnnxRuntime.h и module.modulemap.
+Sources/COnnxRuntime/include/*.h
+!Sources/COnnxRuntime/include/COnnxRuntime.h
+vendor/

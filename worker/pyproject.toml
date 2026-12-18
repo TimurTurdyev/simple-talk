@@ -1,0 +1,29 @@
+[project]
+name = "simple-talk-worker"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "gigaam[torch]==0.2.0",
+    # Зависимость gigaam: указана прямо, иначе uv не берет ее со своего индекса.
+    "antlr4-python3-runtime==4.9.3",
+    "numpy",
+    "silero-vad==6.2.3",
+    "mlx-whisper==0.4.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-audio==0.5.9; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
+
+# Пакеты - с PyPI; gigaam и antlr4 там без готовых колес, они со своего сервера.
+# Запасной набор целиком из открытых источников - в pypi/: gigaam там собирается из коммита 7447938.
+[tool.uv.sources]
+gigaam = [{ index = "simple-talk" }]
+antlr4-python3-runtime = [{ index = "simple-talk" }]
+
+[[tool.uv.index]]
+name = "simple-talk"
+url = "https://simple-talk.ru/dl/simple-talk/models/pypi-mac/simple"
+explicit = true

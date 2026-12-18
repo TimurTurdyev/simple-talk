@@ -1,0 +1,13 @@
+Окно программы (SimpleTalk.exe) сделано на Qt 6.10.3 - The Qt Company Ltd. и другие авторы.
+Qt используется по лицензии GNU Lesser General Public License версии 3: lgpl-3.0.txt, к ней gpl-3.0.txt.
+
+Звук в окне играет модуль Qt Multimedia через библиотеки FFmpeg 7.1 (avcodec, avformat, avutil, swresample,
+swscale) по лицензии GNU LGPL версии 2.1: lgpl-2.1.txt.
+
+Библиотеки Qt и FFmpeg лежат рядом с программой отдельными файлами (Qt6*.dll, av*.dll, sw*.dll, папки qml,
+plugins и translations). Их можно заменить своей сборкой тех же версий, а разбирать программу для отладки такой
+замены не запрещено.
+
+Исходный код Qt 6.10.3: https://download.qt.io/official_releases/qt/6.10/6.10.3/single/
+Исходный код FFmpeg: https://ffmpeg.org/releases/
+Копию исходного кода этих версий пришлём по запросу в течение трёх лет после выхода этой версии программы.

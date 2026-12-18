@@ -1,0 +1,38 @@
+[project]
+name = "simple-talk-worker"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "gigaam[torch]==0.2.0",
+    # Зависимость gigaam: указана прямо, иначе uv не берет ее со своего индекса.
+    "antlr4-python3-runtime==4.9.3",
+    "numpy",
+    "silero-vad==6.2.3",
+    "torch",
+    "torchaudio",
+    "transformers==5.18.0",
+    "librosa",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32'"]
+
+# cu126 - последняя сборка torch, где ещё есть Maxwell (GTX 9xx); cu128 и новее их не видят.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126" }]
+torchaudio = [{ index = "pytorch-cu126" }]
+gigaam = [{ index = "simple-talk" }]
+antlr4-python3-runtime = [{ index = "simple-talk" }]
+
+# Пакеты - с PyPI и download.pytorch.org; gigaam и antlr4 там без готовых колес, они со своего сервера.
+# Запасной набор целиком из открытых источников - в pypi/.
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[[tool.uv.index]]
+name = "simple-talk"
+url = "https://simple-talk.ru/dl/simple-talk/models/pypi-win/simple"
+explicit = true

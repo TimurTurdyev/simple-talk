@@ -1,0 +1,111 @@
+import AppKit
+import Foundation
+import TalkAPI
+import TalkEngine
+
+/// Проверка новой версии по latest.json на simple-talk.ru. Только этот файл и только по просьбе:
+/// пунктом меню или раз в день, если пользователь включил это в настройках.
+enum Updates {
+    static let manifest = URL(string: "https://simple-talk.ru/dl/simple-talk/latest.json")!
+    static let page = URL(string: "https://simple-talk.ru")!
+
+    struct Latest: Decodable {
+        var version: String
+        var notes: [String]?
+        var url: URL?
+        var sha256: String?
+    }
+
+    @MainActor private static var installing = false
+
+    /// Новая версия, если она есть; nil - у вас последняя.
+    static func check() async throws -> Latest? {
+        var req = URLRequest(url: manifest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        req.setValue("SimpleTalk/\(TalkAPI.version)", forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let latest = try JSONDecoder().decode(Latest.self, from: data)
+        return newer(latest.version, than: TalkAPI.version) ? latest : nil
+    }
+
+    /// Сравнение версий вида 0.3.10 и 0.4.0 по числам.
+    static func newer(_ a: String, than b: String) -> Bool {
+        let pa = a.split(separator: ".").map { Int($0) ?? 0 }, pb = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(pa.count, pb.count) {
+            let x = i < pa.count ? pa[i] : 0, y = i < pb.count ? pb[i] : 0
+            if x != y { return x > y }
+        }
+        return false
+    }
+
+    /// Проверка по пункту меню: ответ показывается всегда.
+    @MainActor
+    static func checkNow(_ model: AppModel?) {
+        Task {
+            do {
+                if let l = try await check() {
+                    offer(l, model)
+                } else {
+                    model?.alert = "У вас последняя версия: \(TalkAPI.version)"
+                }
+            } catch {
+                model?.alert = "Не удалось проверить обновления: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Фоновая проверка раз в сутки, если включена; молчит, когда новой версии нет.
+    @MainActor
+    static func daily(_ model: AppModel?) {
+        let d = UserDefaults.standard
+        guard d.bool(forKey: "checkUpdates") else { return }
+        if let last = d.object(forKey: "updatesCheckedAt") as? Date, Date().timeIntervalSince(last) < 86400 { return }
+        d.set(Date(), forKey: "updatesCheckedAt")
+        Task {
+            if let l = try? await check() { offer(l, model) }
+        }
+    }
+
+    @MainActor
+    private static func offer(_ l: Latest, _ model: AppModel?) {
+        let a = NSAlert()
+        a.messageText = "Вышла версия \(l.version)"
+        a.informativeText = (l.notes ?? []).map { "- " + $0 }.joined(separator: "\n")
+            + "\n\nОбновление скачается, приложение перезапустится само. Записи и настройки останутся."
+        a.addButton(withTitle: "Обновить")
+        a.addButton(withTitle: "Позже")
+        a.addButton(withTitle: "Открыть страницу")
+        switch a.runModal() {
+        case .alertFirstButtonReturn: install(l, model)
+        case .alertThirdButtonReturn: NSWorkspace.shared.open(page)
+        default: break
+        }
+    }
+
+    /// Скачать, проверить, подменить себя и открыться заново. Не посреди записи и расшифровки: выход их прервёт.
+    @MainActor
+    private static func install(_ l: Latest, _ model: AppModel?) {
+        guard !installing, let url = l.url, let sha = l.sha256 else { return }
+        if model?.call.recording == true || model?.engine.queue.progress != nil {
+            model?.alert = "Сейчас идёт запись или расшифровка. Обновите, когда она закончится: Simple Talk -> Проверить обновления."
+            return
+        }
+        installing = true
+        Task {
+            defer { installing = false }
+            do {
+                let (file, resp) = try await URLSession.shared.download(from: url)
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                let app = Bundle.main.bundleURL
+                try await Updater.install(zip: file, sha256: sha, version: l.version, over: app)
+                // Открыть новую версию, когда эта закроется: две сразу поделили бы порт телефона и сокет.
+                let pid = ProcessInfo.processInfo.processIdentifier
+                try Exec.detach("sh", ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.3; done; open \"$0\"", app.path])
+                NSApp.terminate(nil)
+            } catch {
+                model?.alert = "Не удалось обновиться: \(error.localizedDescription). Новая версия есть на странице simple-talk.ru."
+            }
+        }
+    }
+}

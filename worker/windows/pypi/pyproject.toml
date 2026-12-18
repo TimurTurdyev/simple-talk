@@ -1,0 +1,27 @@
+[project]
+name = "simple-talk-worker"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "gigaam[torch] @ https://github.com/salute-developers/GigaAM/archive/7447938d791c4f3e643386ee22c33777004293a5.tar.gz",
+    "numpy",
+    "silero-vad==6.2.3",
+    "torch",
+    "torchaudio",
+    "transformers==5.18.0",
+    "librosa",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32'"]
+
+# cu126 - последняя сборка torch, где ещё есть Maxwell (GTX 9xx); cu128 и новее их не видят.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126" }]
+torchaudio = [{ index = "pytorch-cu126" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

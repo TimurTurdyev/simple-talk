@@ -1,0 +1,31 @@
+Simple Talk
+Copyright 2026 Тимур Турдыев
+
+Код программы распространяется по лицензии Apache-2.0 (файл LICENSE).
+Имя "Simple Talk", значок и официальные сборки остаются за автором.
+
+В сборку входят чужие части, у каждой своя лицензия:
+
+- ONNX Runtime 1.23.2 (MIT), Microsoft - vendor/onnxruntime, лицензия и ThirdPartyNotices кладутся в сборку.
+- swift-argument-parser (Apache-2.0), Apple.
+- swift-crypto (Apache-2.0), Apple - только Linux и Windows.
+- Qt 6 (LGPLv3), The Qt Company - окно на Windows и Linux, тексты в packaging/licenses.
+- FFmpeg (LGPL-2.1+) и LAME (LGPL-2.0+) на Маке - собираются scripts/build-tools.sh без GPL-частей.
+- FFmpeg на Windows - готовая сборка gyan.dev (GPLv3), отдельными программами ffmpeg.exe и ffprobe.exe.
+- uv (MIT или Apache-2.0), Astral.
+- Сервер GGUF из выпусков ggml-org (MIT) - помощник на Windows.
+- Шрифт PT Serif (SIL OFL 1.1), ParaType - packaging/Fonts.
+- Значки Fluent UI System Icons (MIT), Microsoft - окно на Windows и Linux.
+
+Модели не входят в сборку, программа качает их сама при первом запуске:
+
+- GigaAM v3 (MIT), Сбер.
+- Silero VAD (MIT).
+- Nemotron-3-Diarization (OpenMDW-1.1), NVIDIA.
+- 3D-Speaker ERes2Net в сборке sherpa-onnx (Apache-2.0).
+- multilingual-e5-small (MIT).
+- Qwen3 (Apache-2.0), Alibaba.
+- Gemma 4 (условия Google на странице модели).
+- Whisper (MIT), OpenAI.
+
+Пакеты Python (PyTorch, mlx, transformers и другие) ставит uv по worker/uv.lock, со своими лицензиями.

@@ -1,0 +1,26 @@
+#include <winver.h>
+
+IDI_ICON1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/res/simple-talk.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @SIMPLE_TALK_VERSION_COMMAS@,0
+PRODUCTVERSION @SIMPLE_TALK_VERSION_COMMAS@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041904b0"
+        BEGIN
+            VALUE "FileDescription", "Simple Talk"
+            VALUE "ProductName", "Simple Talk"
+            VALUE "FileVersion", "@SIMPLE_TALK_VERSION@"
+            VALUE "ProductVersion", "@SIMPLE_TALK_VERSION@"
+            VALUE "OriginalFilename", "SimpleTalk.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x419, 1200
+    END
+END

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple Talk</title>
+<link rel="icon" href="/ui/icon.svg">
+<link rel="stylesheet" href="/ui/app.css">
+<script src="/ui/app.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <header class="side-head">
+      <h1>Simple Talk</h1>
+      <button id="add" class="primary">Добавить</button>
+      <input id="files" type="file" multiple hidden
+             accept="audio/*,.m4a,.mp3,.wav,.ogg,.oga,.flac,.amr,.aac,.wma,.webm,.mp4">
+    </header>
+    <form id="find" class="find" autocomplete="off">
+      <input id="q" type="search" placeholder="Найти слова или спросить" aria-label="Поиск по записям">
+      <button id="ask" type="button" class="quiet" title="Найти по смыслу: где об этом говорили">Спросить</button>
+    </form>
+    <div id="banners"></div>
+    <ul id="list" class="list" aria-label="Записи"></ul>
+    <footer class="side-foot">
+      <a href="#phone" class="foot-link">Телефон</a>
+      <a href="#settings" class="foot-link">Настройки</a>
+      <span id="version"></span>
+    </footer>
+  </aside>
+  <main id="main" class="main"></main>
+</div>
+<div id="drop" class="drop" hidden><p>Отпустите файлы, чтобы расшифровать</p></div>
+<div id="toast" class="toast" hidden role="status"></div>
+</body>
+</html>
