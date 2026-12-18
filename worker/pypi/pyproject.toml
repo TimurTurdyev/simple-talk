@@ -5,7 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "gigaam[torch] @ https://github.com/salute-developers/GigaAM/archive/7447938d791c4f3e643386ee22c33777004293a5.tar.gz",
     "numpy",
-    "silero-vad==6.2.3",
+    "silero-vad==6.3",
     "mlx-whisper==0.4.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx-audio==0.5.9; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",

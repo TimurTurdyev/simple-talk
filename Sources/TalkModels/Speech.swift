@@ -37,7 +37,7 @@ public struct ModelFiles: Sendable {
     }
 
     public func gigaam(_ name: String) -> URL { root.appendingPathComponent("onnx/gigaam/\(name)") }
-    public var vad: URL { root.appendingPathComponent("onnx/silero/silero_vad.onnx") }
+    public var vad: URL { root.appendingPathComponent("onnx/silero-6.3/silero_vad.onnx") }
     public var diarization: URL { root.appendingPathComponent("onnx/diarization") }
     public var voiceprint: URL { root.appendingPathComponent("speaker/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx") }
 
