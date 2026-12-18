@@ -33,7 +33,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Микрофон нужен, чтобы записать вашу сторону созвона. Запись остаётся на этом Маке.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Чтобы добавить обещание из разговора в Напоминания.</string>
+	<string>Чтобы добавить задачу в Напоминания.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Чтобы перед встречей напомнить, о чём вы говорили с её участниками в прошлый раз.</string>
 	<key>CFBundleURLTypes</key>
