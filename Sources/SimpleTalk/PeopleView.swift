@@ -256,8 +256,8 @@ struct PersonView: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    if !r.summary.isEmpty {
-                        Text(Notify.plain(Summary.short(r.summary)).split(separator: "\n").first.map(String.init) ?? "")
+                    if let line = Notify.plain(Summary.short(r.summary)).split(separator: "\n").first {
+                        Text(String(line))
                             .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                             .padding(.leading, 158).padding(.bottom, 8)
                     }

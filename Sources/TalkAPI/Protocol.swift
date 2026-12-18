@@ -59,8 +59,9 @@ public struct RecordDetail: Codable, Sendable {
         let items = ["Договорились", Summary.maybeAgreed].flatMap { Summary.section(view.summary, $0) }
         let at = Summary.times(items, in: replies, of: view.segments)
         var record = r
-        // Дела прежних версий остаются в файле записи, наружу не отдаются.
+        // Дела прежних версий остаются в файле записи, наружу не отдаются; выжимка наружу - короткая.
         record.promises = nil
+        record.result?.summary = view.summary
         self.record = record
         self.view = view
         self.replies = replies
