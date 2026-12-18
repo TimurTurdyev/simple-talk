@@ -119,7 +119,8 @@ enum Updates {
                 let pid = ProcessInfo.processInfo.processIdentifier
                 let data = ProcessInfo.processInfo.environment["SIMPLE_TALK_DATA"].map { ["--env", "SIMPLE_TALK_DATA=\($0)"] } ?? []
                 try Exec.detach("sh", ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.3; done; open \"$@\"", "sh"] + data + [app.path])
-                NSApp.terminate(nil)
+                // Не из задачи: внутри блока главной очереди выход с terminateLater ждал бы shutdown вечно.
+                RunLoop.main.perform { NSApp.terminate(nil) }
             } catch Updater.Failure.signature {
                 tell("Не удалось обновиться: \(Updater.Failure.signature.localizedDescription).")
             } catch {
