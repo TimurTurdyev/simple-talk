@@ -3,7 +3,7 @@
 # Записи каждый раз с нуля; окружение моделей (env), модели и ключ в папке данных остаются. MODELS=a,b - свои модели.
 set -eu
 BIN=$1; WORKER=$2; DATA=$3; SETS=$4; OUT=$5
-PORT=47900
+PORT=${PORT:-47900}
 HERE=$(cd "$(dirname "$0")" && pwd)
 for d in "$DATA"/*; do
     case "$(basename "$d")" in env|models) ;; *) rm -rf "$d" ;; esac
