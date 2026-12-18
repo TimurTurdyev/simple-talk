@@ -21,8 +21,9 @@ public struct EngineSettings: Codable, Sendable, Equatable {
     /// Выжимка сразу после расшифровки.
     public var summaryNow: Bool
 
-    /// Что можно выбрать: точное (две модели вместе), быстрое (одна), без знаков препинания.
-    public static let modelChoices = [[Settings.defaultModel, Settings.plainModel], [Settings.defaultModel], [Settings.plainModel]]
+    /// Что можно выбрать: точное (две модели вместе), быстрое (одна), без знаков препинания; v4 - на пробу, файлы кладутся вручную.
+    public static let modelChoices = [[Settings.defaultModel, Settings.plainModel], [Settings.defaultModel], [Settings.plainModel],
+                                      ["v4_e2e_rnnt", "v4_rnnt"], ["v4_e2e_rnnt"], ["v4_rnnt"]]
     public static let autoRecordModes = ["ask", "auto", "off"]
     public static let llmChoices = [Models.ggufFast, Models.ggufAccurate]
 

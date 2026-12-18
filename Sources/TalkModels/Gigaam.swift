@@ -22,6 +22,17 @@ public final class Gigaam: @unchecked Sendable {
         var pred_rnn_layers: Int
         var max_symbols: Int
         var sentencepiece: Bool
+        /// Папка общего encoder рядом (у v4 две головы на одном encoder); нет - encoder в своей папке.
+        var encoder_dir: String?
+    }
+
+    /// Выход encoder для куска: его считает одна голова, а decoder и joint - каждая своя.
+    public struct Encoded: Sendable {
+        var values: [Float]
+        var dim: Int
+        var steps: Int
+        var used: Int
+        var samples: Int
     }
 
     let config: Config
@@ -31,15 +42,28 @@ public final class Gigaam: @unchecked Sendable {
     let decoder: Session
     let joint: Session
 
-    /// dir - папка выгрузки (tools/export/gigaam_onnx.py); int8 - сжатый encoder, если он есть.
-    public init(dir: URL, int8: Bool = false) throws {
+    /// Файл encoder модели: сжатый, если он есть и нужен; nil - нет ни одного.
+    public static func encoderFile(dir: URL, int8: Bool) -> URL? {
+        let fm = FileManager.default
+        let shared = (try? JSONDecoder().decode(Config.self, from: Data(contentsOf: dir.appendingPathComponent("config.json"))))?.encoder_dir
+        let home = shared.map { dir.deletingLastPathComponent().appendingPathComponent($0) } ?? dir
+        let packed = home.appendingPathComponent("encoder.int8.onnx"), plain = home.appendingPathComponent("encoder.onnx")
+        if int8 && fm.fileExists(atPath: packed.path) { return packed }
+        if fm.fileExists(atPath: plain.path) { return plain }
+        return fm.fileExists(atPath: packed.path) ? packed : nil
+    }
+
+    /// dir - папка выгрузки (tools/export/gigaam_onnx.py); int8 - сжатый encoder, если он есть;
+    /// sharing - модель с тем же encoder: его сессия не грузится второй раз.
+    public init(dir: URL, int8: Bool = false, sharing: Gigaam? = nil) throws {
         config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: dir.appendingPathComponent("config.json")))
         vocab = try JSONDecoder().decode([String].self, from: Data(contentsOf: dir.appendingPathComponent("vocab.json")))
         mel = Mel(sampleRate: config.sample_rate, features: config.features, nFFT: config.n_fft, win: config.win_length,
                   hop: config.hop_length, center: config.center)
-        let packed = dir.appendingPathComponent("encoder.int8.onnx")
-        let enc = int8 && FileManager.default.fileExists(atPath: packed.path) ? packed : dir.appendingPathComponent("encoder.onnx")
-        encoder = try Session(enc)
+        guard let enc = Self.encoderFile(dir: dir, int8: int8) else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: dir.appendingPathComponent("encoder.onnx").path])
+        }
+        encoder = try sharing?.encoder ?? Session(enc)
         // Предсказатель и joint маленькие и зовутся на каждый кадр: лишние потоки только мешают.
         decoder = try Session(dir.appendingPathComponent("decoder.onnx"), threads: 1)
         joint = try Session(dir.appendingPathComponent("joint.onnx"), threads: 1)
@@ -47,16 +71,27 @@ public final class Gigaam: @unchecked Sendable {
 
     /// Текст и слова куска звука (16 кГц, моно, -1...1).
     public func recognize(_ pcm: [Float]) throws -> (text: String, words: [TimedWord]) {
+        guard let e = try encode(pcm) else { return ("", []) }
+        return try decode(e)
+    }
+
+    /// Encoder куска; nil - звука меньше кадра.
+    public func encode(_ pcm: [Float]) throws -> Encoded? {
         let (features, frames) = mel(pcm)
-        guard frames > 0 else { return ("", []) }
+        guard frames > 0 else { return nil }
         let out = try encoder.run([("audio_signal", Tensor(features, [1, config.features, frames])),
                                    ("length", Tensor([Int64(frames)], [1]))],
                                   outputs: ["encoded", "encoded_len"])
-        let encoded = out[0].floats
         let dim = out[0].shape[1], steps = out[0].shape[2]
-        let used = min(steps, Int(out[1].ints.first ?? Int64(steps)))
-        let (tokens, at) = try greedy(encoded, dim: dim, steps: steps, used: used)
-        let shift = Double(pcm.count) / Double(config.sample_rate) / Double(used)
+        return Encoded(values: out[0].floats, dim: dim, steps: steps, used: min(steps, Int(out[1].ints.first ?? Int64(steps))),
+                       samples: pcm.count)
+    }
+
+    /// Текст и слова по выходу encoder: своим decoder и joint.
+    public func decode(_ e: Encoded) throws -> (text: String, words: [TimedWord]) {
+        guard e.used > 0 else { return ("", []) }
+        let (tokens, at) = try greedy(e.values, dim: e.dim, steps: e.steps, used: e.used)
+        let shift = Double(e.samples) / Double(config.sample_rate) / Double(e.used)
         return (text(tokens), words(tokens, at, shift: shift))
     }
 

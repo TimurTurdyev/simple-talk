@@ -44,9 +44,7 @@ public struct ModelFiles: Sendable {
     /// Все ли модели на месте для такого распознавания.
     public func has(_ models: [String]) -> Bool {
         let fm = FileManager.default
-        let encoders = models.allSatisfy { m in
-            ["encoder.int8.onnx", "encoder.onnx"].contains { fm.fileExists(atPath: gigaam(m).appendingPathComponent($0).path) }
-        }
+        let encoders = models.allSatisfy { Gigaam.encoderFile(dir: gigaam($0), int8: int8) != nil }
         let need = [vad, diarization.appendingPathComponent("core.onnx"), voiceprint]
         return !models.isEmpty && encoders && need.allSatisfy { fm.fileExists(atPath: $0.path) }
     }
@@ -106,20 +104,31 @@ public enum Speech {
         let total = found.count * req.models.count
         var done = 0
         progress?("распознаю", 0, total)
+        // Модели грузятся по одной: две сразу - лишний гигабайт памяти. Головы одного encoder (v4) идут вместе,
+        // и encoder считается раз на кусок.
+        var groups: [(encoder: URL?, names: [String])] = []
         for name in req.models {
-            // Модели грузятся по одной: две сразу - лишний гигабайт памяти.
-            let model = try Gigaam(dir: files.gigaam(name), int8: files.int8)
+            let enc = Gigaam.encoderFile(dir: files.gigaam(name), int8: files.int8)
+            if let k = groups.firstIndex(where: { $0.encoder != nil && $0.encoder == enc }) { groups[k].names.append(name) }
+            else { groups.append((enc, [name])) }
+        }
+        for group in groups {
+            var models: [Gigaam] = []
+            for name in group.names { models.append(try Gigaam(dir: files.gigaam(name), int8: files.int8, sharing: models.first)) }
             for i in found.indices {
                 try Task.checkCancellation()
                 let c = found[i]
-                let (text, words) = try model.recognize(Array(tracks[c.track].wav[c.heard]))
-                let (lo, hi) = c.keep ?? (0, .infinity)
-                // Тире реплик модель ставит, услышав в запасе чужой голос; внутри одной реплики оно лишнее.
-                let mine = words.filter { lo <= $0.start && $0.start < hi && $0.text != "—" && $0.text != "-" }
-                found[i].words[name] = mine
-                found[i].hyps[name] = c.keep == nil ? text : mine.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-                done += 1
-                progress?("распознаю", done, total)
+                let encoded = try models[0].encode(Array(tracks[c.track].wav[c.heard]))
+                for (name, model) in zip(group.names, models) {
+                    let (text, words) = try encoded.map(model.decode) ?? ("", [])
+                    let (lo, hi) = c.keep ?? (0, .infinity)
+                    // Тире реплик модель ставит, услышав в запасе чужой голос; внутри одной реплики оно лишнее.
+                    let mine = words.filter { lo <= $0.start && $0.start < hi && $0.text != "—" && $0.text != "-" }
+                    found[i].words[name] = mine
+                    found[i].hyps[name] = c.keep == nil ? text : mine.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                    done += 1
+                    progress?("распознаю", done, total)
+                }
             }
         }
 

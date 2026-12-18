@@ -1,6 +1,6 @@
 #!/bin/sh
 # Прогон одной версии движка на Маке: run-mac.sh <talk-win> <папка воркера> <папка данных> <наборы> <результаты>
-# Записи каждый раз с нуля; окружение моделей (env), модели и ключ в папке данных остаются.
+# Записи каждый раз с нуля; окружение моделей (env), модели и ключ в папке данных остаются. MODELS=a,b - свои модели.
 set -eu
 BIN=$1; WORKER=$2; DATA=$3; SETS=$4; OUT=$5
 PORT=47900
@@ -31,4 +31,4 @@ if not call("GET", "/status")["ready"]:
         time.sleep(5)
     print("установка:", s["ready"], s.get("error"))
 PY
-python3 "$HERE/abtest.py" run "$DATA" "$SETS" "$OUT" --pid $PID ${APPEND:+--append}
+python3 "$HERE/abtest.py" run "$DATA" "$SETS" "$OUT" --pid $PID ${APPEND:+--append} ${MODELS:+--models "$MODELS"}

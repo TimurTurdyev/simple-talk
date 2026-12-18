@@ -1,7 +1,7 @@
 """Сравнение версий Simple Talk на одних и тех же записях: качество текста, порядок реплик в звонках,
 разбивка по голосам, время и память. Только стандартная библиотека Python, работает на Маке и Windows.
 
-  python abtest.py run <папка данных версии> <наборы> <папка результатов> [--pid PID] [--append]
+  python abtest.py run <папка данных версии> <наборы> <папка результатов> [--pid PID] [--append] [--models a,b]
   python abtest.py score <папка результатов>
   python abtest.py compare <результаты А> <результаты Б>
 
@@ -114,7 +114,7 @@ def items(sets):
         yield "ami", f, {"rttm": f.with_suffix(".rttm").read_text()}
 
 
-def run(data, sets, out, pid=None, append=False):
+def run(data, sets, out, pid=None, append=False, models=None):
     api = API(data)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -128,7 +128,10 @@ def run(data, sets, out, pid=None, append=False):
         key = f"{kind}/{f.name}"
         t0 = time.time()
         # Звонки с эхом - запись созвона с компьютера: левый канал - микрофон, правый - звук собеседника.
-        body = {"paths": [str(f)], "settings": {"stereo": True}} if kind == "echo" else {"paths": [str(f)]}
+        settings = {"stereo": True} if kind == "echo" else {}
+        if models:
+            settings["models"] = models
+        body = {"paths": [str(f)], "settings": settings} if settings else {"paths": [str(f)]}
         rec = api.call("POST", "/records", body)[0]
         while True:
             d = api.call("GET", f"/records/{rec['id']}")
@@ -348,7 +351,8 @@ if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "run":
         pid = int(sys.argv[sys.argv.index("--pid") + 1]) if "--pid" in sys.argv else None
-        run(sys.argv[2], sys.argv[3], sys.argv[4], pid, "--append" in sys.argv)
+        models = sys.argv[sys.argv.index("--models") + 1].split(",") if "--models" in sys.argv else None
+        run(sys.argv[2], sys.argv[3], sys.argv[4], pid, "--append" in sys.argv, models)
     elif cmd == "score":
         print(json.dumps(score(sys.argv[2]), ensure_ascii=False, indent=1))
     elif cmd == "compare":

@@ -11,7 +11,7 @@ enum NativeSpeech {
     /// Распознать можно без воркера: все модели - GigaAM. SIMPLE_TALK_WORKER_ASR=1 - всегда воркер, для сравнения
     /// версий на одних записях.
     static func supports(_ models: [String]) -> Bool {
-        ProcessInfo.processInfo.environment["SIMPLE_TALK_WORKER_ASR"] != "1" && !models.isEmpty && models.allSatisfy { $0.hasPrefix("v3_") }
+        ProcessInfo.processInfo.environment["SIMPLE_TALK_WORKER_ASR"] != "1" && !models.isEmpty && models.allSatisfy { $0.hasPrefix("v3_") || $0.hasPrefix("v4_") }
     }
 
     /// Модели движка на месте.

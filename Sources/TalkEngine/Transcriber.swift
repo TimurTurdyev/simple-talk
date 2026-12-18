@@ -25,7 +25,7 @@ public struct Settings: Codable, Sendable, Equatable {
 
     /// Модель без пунктуации, с которой склеивается опорная: ровно пара GigaAM с пунктуацией и без.
     var plainModel: String? {
-        models.count == 2 && models[0].hasSuffix("e2e_rnnt") && models[1] == Self.plainModel ? models[1] : nil
+        models.count == 2 && models[0].hasSuffix("e2e_rnnt") && models[1].hasSuffix("_rnnt") && !models[1].hasSuffix("e2e_rnnt") ? models[1] : nil
     }
 
     public init(models: [String] = [Settings.defaultModel, Settings.plainModel], stereo: Bool = false, diarize: Bool = true, voices: Int = 0,
