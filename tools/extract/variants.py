@@ -54,9 +54,9 @@ VAGUE = {"сделать", "поправить", "исправить", "дора
 APP_WINDOW = 6000
 
 
-def swift_prompt(file, name):
-    src = (extract.SOURCES / file).read_text()
-    m = re.search(rf'let {name} = """\n(.*?)\n\s*"""', src, re.S)
+def swift_prompt(name):
+    src = (extract.SOURCES / "PromptTexts.swift").read_text()
+    m = re.search(rf'"{name}": """\n(.*?)\n\s*"""', src, re.S)
     return textwrap.dedent(m.group(1))
 
 
@@ -121,8 +121,7 @@ def nearest(item, text, lo, hi):
     return extract.clock(best[1])
 
 
-PROMPT = swift_prompt("Assistant.swift", "promisesSystem")
-SUMMARY = swift_prompt("Prompts.swift", "summarySystem")
+SUMMARY = swift_prompt("summarySystem")
 
 OPEN = """Ты выписываешь из расшифровки разговора дела: что кто-то взял на себя или поручил другому, включая
 сказанное вскользь и бытовое (купить, забрать, отвезти). Не дела: то, что уже сделано, и то, что делают прямо
@@ -131,6 +130,9 @@ OPEN = """Ты выписываешь из расшифровки разгово
 "who" - кто взял дело на себя: если говорящий сам обещает сделать - он; если он просит собеседника - собеседник.
 Говорящих называй, как они подписаны в тексте ("голос 2"); по обращениям в речи не угадывай.
 "what" - глагол и предмет словами из разговора. Пользователь в разговоре - "я". Если дел нет, ответ: []."""
+
+# Подсказка, с которой приложение выписывало задачи, пока умело это.
+PROMPT = OPEN
 
 FIND = """В расшифровке разговора найди моменты, где кто-то берёт на себя дело или поручает его другому, включая
 сказанное вскользь и бытовое. Ответ - только JSON-массив: [{"time": "мм:сс", "quote": "фраза из текста дословно"}].

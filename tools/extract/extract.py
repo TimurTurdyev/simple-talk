@@ -220,7 +220,7 @@ def run(root, name, llm_name):
             continue
         d = json.loads(res.stdout.strip().splitlines()[-1])
         tasks = [{"who": x["who"], "what": x["what"], "when": x.get("due", ""), "about": x.get("about") or "",
-                  "items": x.get("items") or [], "time": clock(x.get("at", 0))} for x in d["promises"]]
+                  "items": x.get("items") or [], "time": clock(x.get("at", 0))} for x in d.get("promises", [])]
         (out / p.name).write_text(json.dumps({"tasks": tasks, "summary": d.get("summary")}, ensure_ascii=False, indent=1))
         print(p.stem, len(tasks), "задач")
 
