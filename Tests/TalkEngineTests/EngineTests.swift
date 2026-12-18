@@ -1,3 +1,6 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 import Foundation
 import Testing
 import TalkCore
@@ -1272,14 +1275,26 @@ func liveTools() async throws {
         try await bundle(app, version: "1.0")
         let version = { NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }
 
+        let key = Curve25519.Signing.PrivateKey()
+        let keys = [key.publicKey.rawRepresentation.base64EncodedString()]
+        func sign(_ z: URL) throws -> String { try UpdateSignature.sign(Data(contentsOf: z), with: key) }
+        func install(_ z: URL, _ sum: String, _ sig: String, _ v: String) async throws {
+            try await Updater.install(zip: z, sha256: sum, signature: sig, version: v, over: app, keys: keys)
+        }
+
         let (good, sum) = try await zip(version: "2.0")
-        await #expect(throws: Updater.Failure.sum) { try await Updater.install(zip: good, sha256: String(repeating: "0", count: 64), version: "2.0", over: app) }
-        await #expect(throws: Updater.Failure.self) { try await Updater.install(zip: good, sha256: sum, version: "3.0", over: app) }
+        let sig = try sign(good)
+        await #expect(throws: Updater.Failure.signature) { try await install(good, sum, "", "2.0") }
+        await #expect(throws: Updater.Failure.signature) {
+            try await Updater.install(zip: good, sha256: sum, signature: sig, version: "2.0", over: app)
+        }
+        await #expect(throws: Updater.Failure.sum) { try await install(good, String(repeating: "0", count: 64), sig, "2.0") }
+        await #expect(throws: Updater.Failure.self) { try await install(good, sum, sig, "3.0") }
         let (other, otherSum) = try await zip(version: "2.0", id: "dev.test.other")
-        await #expect(throws: Updater.Failure.self) { try await Updater.install(zip: other, sha256: otherSum, version: "2.0", over: app) }
+        await #expect(throws: Updater.Failure.self) { try await install(other, otherSum, try sign(other), "2.0") }
         #expect(version() == "1.0", "после отказов старое приложение на месте")
 
-        try await Updater.install(zip: good, sha256: sum, version: "2.0", over: app)
+        try await install(good, sum, sig, "2.0")
         #expect(version() == "2.0")
     }
 }

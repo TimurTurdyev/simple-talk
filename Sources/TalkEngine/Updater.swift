@@ -1,9 +1,11 @@
 import Foundation
+import TalkCore
 
-/// Новая версия из скачанного архива: сумма как в манифесте, внутри то же приложение нужной версии с целой подписью,
-/// и только тогда оно встаёт на место старого. Записи и настройки лежат отдельно и не трогаются.
+/// Новая версия из скачанного архива: подпись ключом выпуска, сумма как в манифесте, внутри то же приложение
+/// нужной версии с целой подписью, и только тогда оно встаёт на место старого. Записи и настройки лежат отдельно и не трогаются.
 public enum Updater {
     public enum Failure: LocalizedError, Equatable {
+        case signature
         case sum
         case foreign(String)
         case translocated
@@ -11,6 +13,7 @@ public enum Updater {
 
         public var errorDescription: String? {
             switch self {
+            case .signature: return "архив не подписан ключом выпуска Simple Talk, ставить его нельзя"
             case .sum: return "архив скачался не целиком или подменён: сумма не сходится"
             case .foreign(let why): return why
             case .translocated: return "приложение запущено не из папки \"Программы\": перенесите его туда и обновите снова"
@@ -19,7 +22,9 @@ public enum Updater {
         }
     }
 
-    public static func install(zip: URL, sha256: String, version: String, over app: URL) async throws {
+    public static func install(zip: URL, sha256: String, signature: String, version: String, over app: URL,
+                               keys: [String] = UpdateSignature.releaseKeys) async throws {
+        guard try UpdateSignature.isValid(signature, file: zip, keys: keys) else { throw Failure.signature }
         guard try Store.hash([zip.path]).0 == sha256.lowercased() else { throw Failure.sum }
         // Приложение, открытое прямо из загрузок, macOS запускает из временной копии только для чтения.
         guard !app.path.contains("/AppTranslocation/") else { throw Failure.translocated }

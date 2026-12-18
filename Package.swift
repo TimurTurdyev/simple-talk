@@ -64,6 +64,8 @@ targets += [
     .executableTarget(name: "talk-win", dependencies: ["TalkCore", "TalkEngine", "TalkAPI", "TalkRecorder"],
                       linkerSettings: [.unsafeFlags(["-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup"],
                                                     .when(platforms: [.windows], configuration: .release))]),
+    // Подпись архивов обновления при выпуске (scripts/release.sh).
+    .executableTarget(name: "update-sign", dependencies: ["TalkCore"]),
     .testTarget(name: "TalkCoreTests", dependencies: ["TalkCore"]),
     .testTarget(name: "TalkEngineTests", dependencies: ["TalkEngine"]),
     .testTarget(name: "TalkAPITests", dependencies: ["TalkAPI"]),

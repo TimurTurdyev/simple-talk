@@ -6,7 +6,9 @@ import TalkEngine
 /// Проверка новой версии по latest.json на simple-talk.ru. Только этот файл и только по просьбе:
 /// пунктом меню или раз в день, если пользователь включил это в настройках.
 enum Updates {
-    static let manifest = URL(string: "https://simple-talk.ru/dl/simple-talk/latest.json")!
+    // Другой адрес задается только при сборке пробной копии (UPDATE_MANIFEST в build-app.sh).
+    static let manifest = (Bundle.main.object(forInfoDictionaryKey: "SimpleTalkUpdateManifest") as? String).flatMap(URL.init(string:))
+        ?? URL(string: "https://simple-talk.ru/dl/simple-talk/latest.json")!
     static let page = URL(string: "https://simple-talk.ru")!
 
     struct Latest: Decodable {
@@ -14,6 +16,7 @@ enum Updates {
         var notes: [String]?
         var url: URL?
         var sha256: String?
+        var signature: String?
     }
 
     @MainActor private static var installing = false
@@ -85,9 +88,16 @@ enum Updates {
     /// Скачать, проверить, подменить себя и открыться заново. Не посреди записи и расшифровки: выход их прервёт.
     @MainActor
     private static func install(_ l: Latest, _ model: AppModel?) {
-        guard !installing, let url = l.url, let sha = l.sha256 else { return }
+        guard !installing else {
+            tell("Обновление уже скачивается.")
+            return
+        }
+        guard let url = l.url, let sha = l.sha256, let signature = l.signature else {
+            tell("Не удалось обновиться: в описании версии \(l.version) нет ссылки, суммы или подписи архива.")
+            return
+        }
         if model?.call.recording == true || model?.engine.queue.progress != nil {
-            model?.alert = "Сейчас идёт запись или расшифровка. Обновите, когда она закончится: Simple Talk -> Проверить обновления."
+            tell("Сейчас идёт запись или расшифровка. Обновите, когда она закончится: Simple Talk -> Проверить обновления.")
             return
         }
         installing = true
@@ -98,14 +108,26 @@ enum Updates {
                 defer { try? FileManager.default.removeItem(at: file) }
                 guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 let app = Bundle.main.bundleURL
-                try await Updater.install(zip: file, sha256: sha, version: l.version, over: app)
+                try await Updater.install(zip: file, sha256: sha, signature: signature, version: l.version, over: app)
                 // Открыть новую версию, когда эта закроется: две сразу поделили бы порт телефона и сокет.
+                // open запускает через LaunchServices без нашего окружения, папку данных передаем явно.
                 let pid = ProcessInfo.processInfo.processIdentifier
-                try Exec.detach("sh", ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.3; done; open \"$0\"", app.path])
+                let data = ProcessInfo.processInfo.environment["SIMPLE_TALK_DATA"].map { ["--env", "SIMPLE_TALK_DATA=\($0)"] } ?? []
+                try Exec.detach("sh", ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.3; done; open \"$@\"", "sh"] + data + [app.path])
                 NSApp.terminate(nil)
+            } catch Updater.Failure.signature {
+                tell("Не удалось обновиться: \(Updater.Failure.signature.localizedDescription).")
             } catch {
-                model?.alert = "Не удалось обновиться: \(error.localizedDescription). Новая версия есть на странице simple-talk.ru."
+                tell("Не удалось обновиться: \(error.localizedDescription). Новая версия есть на странице simple-talk.ru.")
             }
         }
+    }
+
+    /// Ответ на "Обновить" отдельным окном: главное окно может быть закрыто.
+    @MainActor
+    private static func tell(_ text: String) {
+        let a = NSAlert()
+        a.messageText = text
+        a.runModal()
     }
 }
