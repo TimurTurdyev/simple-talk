@@ -456,6 +456,9 @@ import Testing
 @Test func emptySummarySectionsDropped() {
     let s = "## Коротко\nБорис просил посмотреть ошибку.\n\n## Не решили\n-\n\n## Цифры\nНет.\n## Договорились\n- посмотреть ошибку"
     #expect(Prompts.dropEmpty(s) == "## Коротко\nБорис просил посмотреть ошибку.\n\n## Договорились\n- посмотреть ошибку")
+    let week = "## Неделя коротко\nГоворили с Анной.\n## Договорились\nНичего конкретного.\n## Что висит\nНет нерешенных вопросов."
+    #expect(Prompts.dropEmpty(week) == "## Неделя коротко\nГоворили с Анной.")
+    #expect(Prompts.dropEmpty("## Не забыть\n- Нет доступа к серверу") == "## Не забыть\n- Нет доступа к серверу")
 }
 
 @Test func repeatedSummaryLinesDropped() {

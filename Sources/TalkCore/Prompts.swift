@@ -27,13 +27,17 @@ public enum Prompts {
         return out.joined(separator: "\n")
     }
 
-    /// Убирает разделы, где модель вместо пропуска написала "-" или "нет".
+    /// Убирает разделы, где модель вместо пропуска написала "-", "нет", "ничего" или "нет нерешенных вопросов".
     public static func dropEmpty(_ summary: String) -> String {
         var out: [String] = []
         var section: [String] = []
+        func filler(_ item: String) -> Bool {
+            let l = item.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            return l == "нет" || l.hasPrefix("ничего") || l.hasPrefix("нет нерешен") || l.hasPrefix("нет нерешён") || l.hasPrefix("нет открыт")
+        }
         func flush() {
             let body = section.dropFirst().map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-•*. ").union(.whitespaces)) }
-            if section.first?.hasPrefix("## ") != true || body.contains(where: { !$0.isEmpty && $0.lowercased() != "нет" }) {
+            if section.first?.hasPrefix("## ") != true || body.contains(where: { !$0.isEmpty && !filler($0) }) {
                 out += section
             }
             section = []

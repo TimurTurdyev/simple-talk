@@ -303,7 +303,8 @@ public actor Assistant {
         if !fresh, let n = Self.load(file), n.key == key { return n }
         let items = try await summaries(recent)
         let own = mine.isEmpty ? "" : "\n\n### Заметки пользователя\n" + mine.map { "- " + $0 }.joined(separator: "\n")
-        let text = try await ask(llm, Prompts.briefSystem, "Человек: \(person.name)\n\n" + Prompts.digest(items, open: open) + own, 700)
+        let raw = try await ask(llm, Prompts.briefSystem, "Человек: \(person.name)\n\n" + Prompts.digest(items, open: open) + own, 700)
+        let text = Prompts.dropEmpty(raw)
         let note = Note(key: key, text: text, at: Date())
         try JSONEncoder.iso.encode(note).save(to: file)
         return note
@@ -323,7 +324,7 @@ public actor Assistant {
             return Note(key: key, text: "За неделю разговоров не было.", at: Date())
         }
         let items = try await summaries(recs)
-        let text = try await ask(llm, Prompts.weekSystem, Prompts.digest(items), 900)
+        let text = Prompts.dropEmpty(try await ask(llm, Prompts.weekSystem, Prompts.digest(items), 900))
         let note = Note(key: key, text: text, at: Date())
         try JSONEncoder.iso.encode(note).save(to: file)
         return note
