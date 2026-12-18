@@ -65,7 +65,7 @@ public enum Models {
     ]
     #endif
 
-    /// Модели движка (ONNX Runtime): выгрузки tools/export, лежат только на своём сервере. Распознавание - в 8 битах:
+    /// Модели движка (ONNX Runtime): выгрузки tools/export лежат только на своём сервере, Silero - с GitHub. Распознавание - в 8 битах:
     /// на замерах ошибок столько же, а памяти и времени вдвое меньше.
     public static let native: [ModelFile] = [
         ModelFile.own("onnx/gigaam/v3_e2e_rnnt/encoder.int8.onnx", 319200791, "dbea5c6158413e34b3707b99b65ec394c63cbd32da4164311f86dd65f86563d6"),
@@ -78,7 +78,8 @@ public enum Models {
         ModelFile.own("onnx/gigaam/v3_rnnt/joint.onnx", 1440479, "2f7c98a134cabbf8a91c3cf4895116f6a489e6909e5a38cea356bdc2935467f7"),
         ModelFile.own("onnx/gigaam/v3_rnnt/vocab.json", 197, "fcdd22214febeb4b910d7f91bd43de2601f1d924cdce6a82befe74011cddeb51"),
         ModelFile.own("onnx/gigaam/v3_rnnt/config.json", 217, "4fad3beec33d4cd8204f46f647becd7df5be727abfc11e3863b392a1081a8b7a"),
-        ModelFile.own("onnx/silero-6.3/silero_vad.onnx", 2204103, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
+        ModelFile("onnx/silero-6.3/silero_vad.onnx", 2204103, "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+                  "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx"),
         ModelFile.own("onnx/diarization/embed.onnx", 2157337, "5f3ac8660d85c132bb3a0c87c98ae85e9ecb549d791b085308f4c345d5cc938d"),
         ModelFile.own("onnx/diarization/core.onnx", 399638545, "81fa4d4b566e7f9a75eb2904248c9a0cd4a88cfca856b0d1575743165cac9a7f"),
         ModelFile.own("onnx/diarization/config.json", 394, "560b86bed9d6b45610007772df8bce9ed690a93dcf6f5bf34494309052c8fdc4"),
