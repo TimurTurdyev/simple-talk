@@ -1,5 +1,6 @@
 #!/bin/sh
 # Собирает build/SimpleTalk.app. SIGN="Developer ID Application: ..." - подпись для раздачи через Apple.
+# UPDATE_MANIFEST=http://127.0.0.1:8000/latest.json - пробная копия берет обновления оттуда, выпуск собирается без него.
 # Без SIGN - локальный сертификат "Simple Talk Local", если он есть в связке ключей, иначе ad-hoc.
 set -eu
 cd "$(dirname "$0")/.."
@@ -37,6 +38,10 @@ cp worker/pyproject.toml worker/uv.lock "$APP/Contents/Resources/worker/"
 mkdir -p "$APP/Contents/Resources/worker/pypi"
 cp worker/pypi/pyproject.toml worker/pypi/uv.lock "$APP/Contents/Resources/worker/pypi/"
 cp packaging/Info.plist "$APP/Contents/"
+if [ -n "${UPDATE_MANIFEST:-}" ]; then
+    plutil -insert SimpleTalkUpdateManifest -string "$UPDATE_MANIFEST" "$APP/Contents/Info.plist"
+    plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking": true}' "$APP/Contents/Info.plist"
+fi
 cp packaging/AppIcon.icns "$APP/Contents/Resources/"
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 cp NOTICE "$APP/Contents/Resources/NOTICE.txt"
