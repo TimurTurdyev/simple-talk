@@ -4,7 +4,7 @@ python gigaam_onnx.py <папка ckpt GigaAM> <модель> <куда> [--int8
 
 Модель с двумя головами (v4_rnnt: e2e со знаками и raw без них) выгружается в три папки: <куда>/v4/ с общим
 encoder и по папке на голову, <куда>/v4_e2e_rnnt/ и <куда>/v4_rnnt/, с decoder, joint, словарём и config.json,
-где encoder_dir - имя папки encoder. Нужен пакет gigaam с коммита fc30525 (2026-11)."""
+где encoder_dir - имя папки encoder. Нужен пакет gigaam с коммита 323ca69 (2026-12-07) или новее: в 0.2.0 из tools/bench v4 нет."""
 import copy
 import json
 import sys

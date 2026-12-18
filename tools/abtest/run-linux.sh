@@ -3,7 +3,7 @@
 # Модели в папке данных уже должны лежать: скачивания нет, Python не нужен.
 set -eu
 BIN=$1; DATA=$2; SETS=$3; OUT=$4
-PORT=47901
+PORT=${PORT:-47901}
 HERE=$(cd "$(dirname "$0")" && pwd)
 for d in "$DATA"/*; do
     case "$(basename "$d")" in models) ;; *) rm -rf "$d" ;; esac
@@ -18,4 +18,4 @@ until [ -f "$DATA/api.json" ]; do
     kill -0 $PID 2>/dev/null || { echo "движок не запустился:"; tail -3 "$DATA/serve.log"; exit 1; }
     sleep 1
 done
-python3 "$HERE/abtest.py" run "$DATA" "$SETS" "$OUT" --pid $PID ${APPEND:+--append}
+python3 "$HERE/abtest.py" run "$DATA" "$SETS" "$OUT" --pid $PID ${APPEND:+--append} ${MODELS:+--models "$MODELS"}

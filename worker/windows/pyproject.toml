@@ -7,7 +7,7 @@ dependencies = [
     # Зависимость gigaam: указана прямо, иначе uv не берет ее со своего индекса.
     "antlr4-python3-runtime==4.9.3",
     "numpy",
-    "silero-vad==6.3",
+    "silero-vad==6.2.3",
     "torch",
     "torchaudio",
     "transformers==5.18.0",
